@@ -4,13 +4,27 @@ const path = require('node:path');
 const test = require('node:test');
 
 const root = path.resolve(__dirname, '..');
-const scene = fs.readFileSync(path.join(root, 'assets/scripts/view/BattleScene.ts'), 'utf8');
+const { diceRuleView, loadProjectTs } = require('./helpers/BattleSceneMethods.cjs');
+const { t } = loadProjectTs('../../assets/scripts/core/Lang.ts');
 const lang = fs.readFileSync(path.join(root, 'data/lang.csv'), 'utf8');
 
 test('HVAP penetration bonus is folded into the penetration row', () => {
-  assert.match(scene, /breakdown\.basePenetration \+ penetrationBonus/);
-  assert.match(scene, /penetrationBonus !== 0 \? 'dice\.rule\.hvapPen' : 'dice\.rule\.basePen'/);
-  assert.doesNotMatch(scene, /addRow\(t\('dice\.rule\.hvapPenBonus'/);
+  for (const bonus of [0, 2]) {
+    const labels = [];
+    const report = { armor: 12, penetration: 3 + bonus, penetrationBreakdown: {
+      basePenetration: 3, penetrationBonus: bonus, effectiveRange: 4, effectiveRangeBonus: bonus,
+      distance: 1, rangePenalty: 0,
+    } };
+    diceRuleView.populateDiceRulePenView({}, { report }, 520, 430, {
+      makeLabel: (_, value) => labels.push(value), drawDivider() {},
+    });
+    assert.deepEqual(labels.slice(0, 4), [
+      t(bonus ? 'dice.rule.hvapPen' : 'dice.rule.basePen'), String(3 + bonus),
+      t('dice.rule.effectiveRange'), String(4 + bonus),
+    ]);
+    assert.equal(labels.filter(v => v === t('dice.rule.hvapPen')).length, Number(bonus !== 0));
+    assert.equal(labels.at(-1), String(12 - (3 + bonus)));
+  }
 });
 
 test('normal and HVAP penetration labels are localized', () => {

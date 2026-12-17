@@ -3,12 +3,13 @@ const path = require('path');
 
 const root = path.resolve(__dirname, '..');
 const battleScene = fs.readFileSync(path.join(root, 'assets/scripts/view/BattleScene.ts'), 'utf8');
+const hud = fs.readFileSync(path.join(root, 'assets/scripts/view/BattleHudBuilder.ts'), 'utf8');
 
 const assert = (condition, message) => {
   if (!condition) throw new Error(message);
 };
 
-const endCurrentSubPhase = battleScene.match(/private\s+endCurrentSubPhase\s*\(\)\s*{[\s\S]*?\n  }\n\n  \/\*\*/);
+const endCurrentSubPhase = battleScene.match(/private\s+endCurrentSubPhase\s*\([^)]*\)\s*{[\s\S]*?\n  }\n\n  \/\*\*/);
 assert(endCurrentSubPhase, 'BattleScene.endCurrentSubPhase() should be found');
 
 assert(
@@ -97,7 +98,7 @@ assert(
   'updateHUD() should apply the computed advance-button visibility to the whole button node',
 );
 assert(
-  /btn\.on\(Node\.EventType\.TOUCH_END, this\.onAdvanceClicked, this\);\s*\/\/[^\n]*\n\s*btn\.active\s*=\s*false;/.test(battleScene),
+  /btn\.on\(Node\.EventType\.TOUCH_END, \(\) => ctx\.onAdvanceClicked\(\)\);[^{}]*?btn\.active\s*=\s*false;\s*hud\.addChild\(btn\)/.test(hud),
   'the advance button should start hidden before the first HUD refresh',
 );
 
@@ -131,8 +132,9 @@ const enterDiceShowHold = battleScene.match(/private\s+enterDiceShowHold\s*\(\s*
 assert(enterDiceShowHold, 'BattleScene.enterDiceShowHold() should be found');
 
 assert(
-  /show\.confirmButton\.active\s*=\s*false/.test(enterDiceShowHold[0]),
-  'DiceShow confirmation should stay hidden until the final presentation hold finishes',
+  !/show\.confirmButton\.active\s*=\s*false/.test(enterDiceShowHold[0])
+    && enterDiceShowHold[0].includes("show.stage = 'hold'"),
+  'the visible confirmation button must remain available during the hold',
 );
 
 const holdStage = battleScene.match(/case\s+'hold'\s*:\s*{[\s\S]*?break;\s*\n\s*}/);
@@ -146,7 +148,7 @@ assert(
 const tryMGAttack = battleScene.match(/private\s+tryMGAttack\s*\([\s\S]*?\n  }\n\n  \/\*\*/);
 assert(tryMGAttack, 'BattleScene.tryMGAttack() should be found');
 assert(
-  /\{\s*mg:\s*true,\s*attacker:\s*sherman,\s*target,\s*requireManualClose:\s*true\s*\}/.test(tryMGAttack[0]),
+  /\{\s*mg:\s*true,[^{}]*attacker:\s*sherman,\s*target,\s*requireManualClose:\s*true\s*,/.test(tryMGAttack[0]),
   'player MG result panels must wait for confirmation before applying the result and advancing',
 );
 

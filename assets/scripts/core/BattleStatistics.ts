@@ -1,7 +1,7 @@
 import type { AttackReport, HighExplosiveReport } from './Combat';
 import type { Unit, UnitKind } from './types';
 
-export interface BattleCrewStatus { slot: number; alive: boolean }
+export interface BattleCrewStatus { slot: number; alive: boolean; name?: string; result?: string }
 
 export function battleCrewStatus(player?: Unit): BattleCrewStatus[] {
   if (!player) return [];

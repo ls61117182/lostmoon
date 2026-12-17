@@ -106,6 +106,8 @@ const DEFAULT_STATE: GameSessionState = {
 };
 
 const state: GameSessionState = { ...DEFAULT_STATE };
+type RoadChallenge = import('./StandardCampaign').RoadChallenge;
+let challenge: RoadChallenge | undefined;
 let campaignResume: CampaignRunSave | null = null;
 
 let missionMenuTab = 'europe';
@@ -131,6 +133,7 @@ export const GameSession = {
   get pvpSession() { return state.pvpSession; },
   get openPvpSelectionOnMenu() { return state.openPvpSelectionOnMenu; },
   get isPvp() { return !!state.pvpSession?.active; },
+  get roadChallenge() { return state.selectedCampaignId ? challenge : undefined; },
   get selectedCampaignId() { return state.selectedCampaignId; },
   get selectedCampaign() { return state.selectedCampaign; },
   get selectedCampaignPackages() { return state.selectedCampaignPackages; },
@@ -223,7 +226,7 @@ export const GameSession = {
     state.resumeFromSave = true;
   },
 
-  selectCampaign(levelId: number, campaignId: string) {
+  selectCampaign(levelId: number, campaignId: string, practice?: RoadChallenge) {
     campaignResume = null;
     const generatedPackages = campaignId === RANDOM_ISLAND_CAMPAIGN_ID
       ? createRandomIslandPackages()
@@ -245,6 +248,7 @@ export const GameSession = {
     state.selectedLevelId = levelId;
     state.selectedMissionPath = '';
     state.selectedMissionSource = { type: 'resource', missionPath: '' };
+    challenge = practice;
     state.selectedCampaignId = campaignId;
     state.gameMode = 'hardcore';
     state.selectedCampaign = campaign;
@@ -254,6 +258,7 @@ export const GameSession = {
   },
 
   resumeCampaign(run: CampaignRunSave) {
+    challenge = undefined;
     state.pvpSession = null;
     state.openPvpSelectionOnMenu = false;
     state.selectedCampaignId = run.runtime.campaign.id;

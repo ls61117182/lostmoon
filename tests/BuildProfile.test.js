@@ -34,6 +34,33 @@ if (!['demo', 'development'].includes(profile)) {
   const { getActiveSaveKey, readActiveSaveRaw, writeActiveSaveRaw } = require('../assets/scripts/core/SaveSlot.ts');
   const { missionWithSelectedPlayerTank } = require('../assets/scripts/core/PlayerTankSelection.ts');
   assert.equal(BUILD_PROFILE, profile);
+  const { campaignUpgradeTrial, savedUpgradeTrial, drawCampaignUpgradeCandidates: draw } = require('../assets/scripts/core/CampaignUpgrade.ts');
+  const { RNG } = require('../assets/scripts/core/Dice.ts');
+  assert.equal(campaignUpgradeTrial(), null);
+  assert.deepEqual(savedUpgradeTrial({ adjacentMoveTrial:'pool' }), demo ? null : { id:'adjacent_move', mode:'pool' });
+  const last = { next: () => 0.99999 };
+  assert.equal(draw(last, [], 100).length, 19);
+  for (const id of ['adjacent_move','paired_refund','chosen_reserve']) {
+    const assigned = {id, mode:'assigned'}, random = {id, mode:'pool'};
+    assert.deepEqual(campaignUpgradeTrial(assigned), demo ? null : assigned);
+    const normal = new RNG(712), fixed = new RNG(712);
+    const baseline = draw(normal, []);
+    assert.deepEqual(draw(fixed, [], 3, assigned), demo ? baseline : [id]);
+    assert.equal(fixed.next(), normal.next(), 'fixed grant preserves the following RNG draw');
+    assert.deepEqual(campaignUpgradeTrial(random), demo ? null : random);
+    const pool = draw(last, [], 3, campaignUpgradeTrial());
+    assert.equal(new Set(pool).size, 3);
+    assert.equal(pool.includes(id), !demo);
+    assert.equal(draw(last, [], 100, random).length, demo ? 19 : 20);
+    assert.equal(draw(last, [id], 100, random).length, id === 'chosen_reserve' ? 18 : 19);
+    assert.deepEqual(draw(last, [], 0, assigned), []);
+  }
+  for (const mode of ['assigned','pool']) {
+    const trial = {id:'chosen_reserve',mode};
+    assert.ok(!draw(last,['ammo_handling_optimization'],100,trial).includes('chosen_reserve'));
+    assert.ok(!draw(last,['chosen_reserve'],100,trial).includes('ammo_handling_optimization'));
+  }
+  assert.equal(campaignUpgradeTrial(null), null);
   assert(Object.values(BUILD_FEATURES).every(enabled => enabled === !demo));
   assert.equal(CHAPTERS.some(chapter => chapter.id === 'test'), !demo);
   assert.equal(getChapterLevels('test').length > 0, !demo);
@@ -56,11 +83,11 @@ if (!['demo', 'development'].includes(profile)) {
   MenuProgress.replace({ ...MenuProgress.load(), gameMode: 'classic', selectedPlayerTankKind: 't34' });
   MenuProgress.setGameMode('classic');
   MenuProgress.setSelectedPlayerTankKind('t34');
-  assert.equal(MenuProgress.load().gameMode, demo ? 'hardcore' : 'classic');
+  assert.equal(MenuProgress.load().gameMode, 'hardcore');
   assert.equal(MenuProgress.load().selectedPlayerTankKind, demo ? 'sherman' : 't34');
   GameSession.setGameMode('classic');
   GameSession.setSelectedPlayerTankKind('t34');
-  assert.equal(GameSession.gameMode, demo ? 'hardcore' : 'classic');
+  assert.equal(GameSession.gameMode, 'hardcore');
   assert.equal(GameSession.selectedPlayerTankKind, demo ? 'sherman' : 't34');
   const source = { sherman: { kind: 't34', faction: 'soviet', at: { col: 2, row: 3 }, facing: 2 } };
   const mission = missionWithSelectedPlayerTank(source, 't34');
@@ -82,7 +109,7 @@ if (!['demo', 'development'].includes(profile)) {
     assert.equal(readActiveSaveRaw(), null);
     // Run actual method bodies: disabled tools must return before touching scene state.
     for (const [file, names] of [
-      ['MainMenuScene', ['buildGameModeSwitch', 'selectGameMode', 'openPlayerTankPicker', 'selectPlayerTank', 'openTankVisualDebugger']],
+      ['MainMenuScene', ['openPlayerTankPicker', 'selectPlayerTank', 'openTankVisualDebugger']],
       ['BattleScene', ['buildCampaignDebugSkipButton', 'debugSkipCampaignSegment']],
     ]) {
       const source = fs.readFileSync(path.join(__dirname, `../assets/scripts/view/${file}.ts`), 'utf8');

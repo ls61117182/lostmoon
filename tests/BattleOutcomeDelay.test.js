@@ -5,7 +5,7 @@ const sceneMethods = require('./helpers/BattleSceneMethods.cjs');
 function fixture(outcome = 'defeat', pvp = false) {
   const panels = [], sent = [], completed = [];
   const Scene = sceneMethods(['cancelOutcomeOverlayDelay', 'waitForOutcomeOverlay', 'updateOutcomeOverlay', 'setOutcomeHudHidden',
-    'lateUpdate', 'isOutcomeBattlefieldReview', 'onOutcomeBattlefieldViewChanged'], {
+    'lateUpdate', 'isOutcomeBattlefieldReview', 'onOutcomeBattlefieldViewChanged', 'campaignSetback'], {
     GameSession: { isPvp: pvp }, PvpService: { sendBattleEvent: event => sent.push(event) },
     findLevelByMissionId: () => undefined,
     clearCompletedMissionSave: (...args) => completed.push(args),
@@ -129,7 +129,7 @@ test('review clicks open tile information while victory/defeat and game state re
 });
 
 test('review can open read-only combat history despite an obsolete final-action busy state', () => {
-  const Scene = sceneMethods(['openPendingCombatLogReplayIfReady'], { unitDisplayName: kind => kind });
+  const Scene = sceneMethods(['openPendingCombatLogReplayIfReady'], { t: key => key });
   const scene = new Scene(), options = [], replay = { kind: 'attack', report: { hit: true },
     attackerKind: 'sherman', targetKind: 'tiger', mg: false };
   Object.assign(scene, { pendingCombatLogReplay: replay, isBusy: () => true,
@@ -158,7 +158,9 @@ test('returning to the report closes detail/replay panels without running battle
 });
 
 test('reviewing ended battles cannot advance a phase or skip to another campaign segment', () => {
-  const Scene = sceneMethods(['onAdvanceClicked', 'debugSkipCampaignSegment', 'computeAdvanceButton'], { playUiClick() {} });
+  const Scene = sceneMethods(['onAdvanceClicked', 'debugSkipCampaignSegment', 'computeAdvanceButton'], {
+    BUILD_FEATURES: { campaignDebugSkip: true }, playUiClick() {},
+  });
   for (const outcome of ['victory', 'defeat']) {
     const scene = new Scene();
     Object.assign(scene, { outcome, phase: 'player', playerStep: 'attack', isBusy: () => false,

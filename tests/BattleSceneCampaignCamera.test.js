@@ -17,7 +17,7 @@ assert(
 );
 
 assert(
-  /private\s+cameraReferenceTiles\s*\(\):\s*Tile\[\]/.test(battleScene),
+  /private\s+cameraReferenceTiles\s*\(\):\s*(?:Tile|Pick<Tile, 'pos'>)\[\]/.test(battleScene),
   'BattleScene should centralize camera reference tile selection',
 );
 

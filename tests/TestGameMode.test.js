@@ -8,10 +8,13 @@ require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileMo
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText, filename);
 const { getGameModeConfig, isGameMode, normalizeSelectedGameMode } = require('../assets/scripts/core/GameMode.ts');
-const { actionDicePool, rollActionDice, classifyMoveDie, classifyAttackDie, classifyMiscDie } = require('../assets/scripts/core/ActionDice.ts');
+const { actionDicePool, rollActionDice, classifyMoveDie, classifyAttackDie, classifyMiscDie, canReserveDie } = require('../assets/scripts/core/ActionDice.ts');
 const { effectiveTankCrew, resolvedLoadedShell } = require('../assets/scripts/core/types.ts');
 const { loadMission } = require('../assets/scripts/core/MissionLoader.ts');
 const { captureSave, applySave } = require('../assets/scripts/core/SaveLoad.ts');
+const { RNG } = require('../assets/scripts/core/Dice.ts');
+const { GAME_VERSION, GAME_BUILD } = require('../assets/scripts/core/BuildProfile.ts');
+const { PlaytestRecorder, playtestMapSeed, readPlaytestRecords } = require('../assets/scripts/core/PlaytestRecord.ts');
 
 // Execute the actual scene methods without loading the Cocos renderer.
 const source = fs.readFileSync('assets/scripts/view/BattleScene.ts', 'utf8');
@@ -25,7 +28,7 @@ const methods = names.map(name => sceneClass.members.find(m => m.name?.getText(a
 const session = { gameMode: 'hardcore', isPvp: false };
 const context = vm.createContext({ ...require('../assets/scripts/core/TankRiding.ts'),
   ...require('../assets/scripts/core/UnitFootprint.ts'), ...require('../assets/scripts/core/CampaignUpgrade.ts'),
-  GameSession: session, getGameModeConfig, actionDicePool, rollActionDice,
+  GameSession: session, getGameModeConfig, actionDicePool, rollActionDice, canReserveDie,
   effectiveTankCrew, resolvedLoadedShell, effectiveDiceTerrain: tile => tile.terrain, DICE_ROLL_DUR: 1, playDiceRoll() {},
   clearLockedFire() {}, beginAmbushTurn() {}, classifyMoveDie, classifyAttackDie, classifyMiscDie, t: key => key,
   AI_ATTACK_DIE_FILL: 'attack-red', AI_MOVE_DIE_FILL: 'move-green', AI_MISC_DIE_FILL: 'misc',
@@ -51,11 +54,12 @@ function harness(mode = 'hardcore') {
   return h;
 }
 
-test('only Classic and Hardcore are selectable; legacy test settings migrate to Hardcore', () => {
+test('Classic is recognized as a legacy rules profile, and live selections normalize to Hardcore', () => {
   assert.equal(isGameMode('classic'), true);
   assert.equal(isGameMode('hardcore'), true);
   assert.equal(isGameMode('test'), false);
   assert.equal(normalizeSelectedGameMode('test'), 'hardcore');
+  assert.equal(normalizeSelectedGameMode('classic'), 'hardcore');
   assert.equal(getGameModeConfig('hardcore').precisionFire, true);
 });
 
@@ -89,6 +93,101 @@ test('campaign bonuses are calculated separately for attack and movement dice', 
     assert.equal(h.phaseDice.filter(d => d.type === type).length,
       withoutUpgrade.phaseDice.filter(d => d.type === type).length + 1);
   }
+});
+
+function reserveBattle() {
+  const h = harness();
+  h.turn = 1;
+  h.activeCampaignSegmentIndex = 0;
+  h.campaignUpgradeActive = id => id === 'chosen_reserve';
+  h.refreshReportStrip = () => {};
+  h.enterPhase('attack');
+  h.playerDiceRollAnim = null;
+  return h;
+}
+
+test('a single chosen die enters its original column without another roll, even next to an identical new face', () => {
+  for (const type of ['movement','attack']) {
+    const h = reserveBattle();
+    const slot = h.phaseDice.find(d => d.type === type);
+    slot.pip = 4;
+    const saved = { type, pip:4, rollId:slot.rollId };
+    h.endCurrentSubPhase('player_ended',slot);
+    assert.equal(slot.used,false);
+    assert.deepEqual(plain(h.chosenReserve), saved);
+    h.endCurrentSubPhase('player_ended',slot);
+    assert.deepEqual(plain(h.chosenReserve), saved);
+    h.enterPhase('misc');
+    assert.equal(h.phaseDice.some(d => d.carried),false);
+    assert.deepEqual(plain(h.chosenReserve), saved);
+    h.turn++;
+    h.playerStep = 'choose';
+    h.movementDone = h.attackDone = false;
+    let rolls = 0;
+    h.rng = {d6() {rolls++; return 4;}};
+    h.enterPhase('attack');
+    assert.equal(h.phaseDice.length, rolls + 1);
+    assert.equal(h.chosenReserve, undefined);
+    h.playerDiceRollAnim = null;
+    h.beginPlayerDiceSortAnim();
+    const carried = h.phaseDice.find(d => d.carried);
+    assert.deepEqual(plain(carried), {...saved, used:false, carried:true});
+    assert.equal(h.phaseDice.filter(d => d.carried).length, 1);
+    assert.equal(canReserveDie(carried),false);
+    h.endCurrentSubPhase('player_ended',carried);
+    assert.equal(h.playerStep,'attack');
+    const fresh = h.phaseDice.find(d => d.type === type && canReserveDie(d));
+    assert.notEqual(fresh.rollId, carried.rollId);
+    assert.equal(fresh.pip,carried.pip);
+    assert.equal(h.findDoublesPartner(h.phaseDice.indexOf(carried)) >= 0, true);
+    h.endCurrentSubPhase('player_ended',fresh);
+    assert.equal(h.chosenReserve.rollId,fresh.rollId);
+  }
+});
+
+test('manual reserve rejects stale, used, returned or misc dice and allows ending without a choice', () => {
+  const h = reserveBattle();
+  const first = h.phaseDice[0];
+  for (const invalid of [{...first}, ...[{used:true},{returned:true},{type:undefined},{carried:true}].map(x=>({...first,...x}))]) {
+    if (!canReserveDie(invalid)) h.phaseDice.push(invalid);
+    h.endCurrentSubPhase('player_ended',invalid);
+    assert.equal(h.playerStep,'attack');
+    assert.equal(h.chosenReserve,undefined);
+  }
+  h.isBusy = () => true;
+  h.endCurrentSubPhase('player_ended',first);
+  assert.equal(h.playerStep,'attack');
+  h.isBusy = () => false;
+  h.endCurrentSubPhase();
+  assert.equal(h.chosenReserve,undefined);
+  assert.equal(h.retainedCampaignAttackDiePip,null);
+  h.enterPhase('misc');
+  h.endCurrentSubPhase('player_ended',h.phaseDice[0]);
+  assert.equal(h.playerStep,'misc');
+  assert.equal(h.chosenReserve,undefined);
+});
+
+test('returned dice never enter storage, and carried identities survive tray sorting', () => {
+  const h = harness();
+  h.turn = 2;
+  h.campaignUpgradeActive = id => ['ammo_handling_optimization','paired_refund'].includes(id);
+  h.playerStep = 'attack';
+  h.refreshReportStrip = () => {};
+  h.phaseDice = [{pip:1,type:'attack',returned:true}, {pip:4,type:'attack',rollId:'prior-roll'}];
+  h.endCurrentSubPhase();
+  assert.equal(h.retainedCampaignAttackDiePip, 4);
+  h.turn++;
+  h.movementDone = h.attackDone = false;
+  h.enterPhase('attack');
+  h.playerDiceRollAnim = null;
+  h.beginPlayerDiceSortAnim();
+  const carried = h.phaseDice.find(d => d.carried);
+  assert.equal(carried.rollId, 'prior-roll');
+  assert.equal(carried.pip, 4);
+  assert.equal(new Set(h.phaseDice.map(d => d.rollId)).size, h.phaseDice.length);
+  h.phaseDice = [{pip:2, type:'attack', returned:true}];
+  h.endCurrentSubPhase();
+  assert.equal(h.retainedCampaignAttackDiePip, null);
 });
 
 test('campaign retained dice stay attack dice and never retain unused movement dice', () => {
@@ -228,10 +327,120 @@ test('save and restore preserve mixed die types, order, pips and consumed flags'
   assert.equal(restored.ok, true); assert.equal(save.gameMode, 'hardcore');
   assert.deepEqual(restored.phaseDice, dice); assert.equal(restored.playerStep, 'attack');
   save.gameMode = 'test';
+  save.version = 11;
   const legacy = applySave(h.mission, h.mission.data.id, JSON.parse(JSON.stringify(save)));
   assert.equal(normalizeSelectedGameMode(save.gameMode), 'hardcore');
   assert.equal(legacy.ok, true);
   assert.deepEqual(legacy.phaseDice, dice);
+  assert.equal(legacy.turn, 2);
+  assert.equal(legacy.playerStep, 'attack');
+});
+
+test('a local attempt can be found by build, map seed and input, then reproduce its recorded roll', () => {
+  const storage = new Map();
+  global.localStorage = {
+    get length() { return storage.size; },
+    key: index => [...storage.keys()][index] ?? null,
+    getItem: key => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, value),
+    removeItem: key => storage.delete(key),
+  };
+  const h = harness();
+  h.turn = 1;
+  h.rng = new RNG(7431);
+  h.playerDieActionItems = () => [{ text: 'enabled' }, { text: 'locked', unavailableReason: 'blocked' }];
+  h.playtestMoment = () => ({ turn: h.turn, phase: h.phase, step: h.playerStep, rng: h.rng.getState() >>> 0 });
+  const mission = { ...h.mission.data, id: 'random_europe_94753' };
+  const snapshot = captureSave({
+    gameMode: 'hardcore', missionId: mission.id, mission: h.mission,
+    turn: 1, phase: 'player', movesLeft: 2, attacksLeft: 1,
+    miscDone: false, playerStep: 'choose', hatchChangedThisTurn: false, phaseDice: [],
+  }, false);
+  const initial = {
+    reason: 'new', mission, mapSeed: playtestMapSeed(mission), setupSeed: 7431,
+    rng: h.rng.getState(), language: 'zh', snapshot, turnEndEvents: [],
+  };
+  h.playtest = new PlaytestRecorder(initial);
+  h.playtest.tick(0.15, 'player');
+  h.playtest.tick(0.2, 'paused');
+  h.playtest.tick(5, 'ai'); // Suspend gap is neither AI nor decision time.
+  h.playtest.add('choose_phase', h.playtestMoment(), { choice: 'attack' });
+  h.enterPhase('attack');
+  h.endCurrentSubPhase();
+  h.playtest.finish('exit', h.playtestMoment());
+  h.playtest.add('history_review', h.playtestMoment());
+  mission.name = 'live data changed after snapshot';
+  const [stored] = readPlaytestRecords(`${GAME_VERSION} ${GAME_BUILD} 94753 choose_phase attack`);
+  assert.ok(stored);
+  assert.notEqual(stored.initial.mission.name, mission.name);
+  assert.deepEqual(stored.timeMs, { player: 150, presentation: 0, ai: 0, paused: 200 });
+  assert.deepEqual(stored.events.map(event => [event.sequence, event.kind]),
+    [[1, 'choose_phase'], [2, 'phase_roll'], [3, 'phase_end']]);
+  assert.equal(stored.events[2].details.reason, 'player_ended');
+  assert.deepEqual(stored.events[2].pools.map(p => p.type), ['attack', 'movement']);
+  for (const pool of stored.events[2].pools) {
+    assert.equal(pool.rolled, stored.events[1].details[pool.type].length);
+    assert.deepEqual(pool.available[0].actions, ['enabled']);
+  }
+
+  const replay = harness();
+  replay.mission = loadMission(stored.initial.mission, new RNG(stored.initial.setupSeed), { hardcore: true });
+  assert.equal(applySave(replay.mission, stored.initial.mission.id, stored.initial.snapshot).ok, true);
+  replay.rng = new RNG(stored.initial.rng);
+  replay.enterPhase(stored.events[0].details.choice);
+  const rolled = stored.events[1];
+  assert.deepEqual(Array.from(replay.phaseDice, die => die.pip), [...rolled.details.attack, ...rolled.details.movement]);
+  assert.equal(replay.rng.getState() >>> 0, rolled.rng);
+
+  const retry = new PlaytestRecorder({ ...initial, reason: 'retry' });
+  retry.finish('defeat', h.playtestMoment());
+  assert.equal(readPlaytestRecords().length, 2);
+  assert.equal(readPlaytestRecords('choose_phase').length, 1);
+  assert.equal(readPlaytestRecords('defeat')[0].initial.reason, 'retry');
+  assert.equal(storage.size, 2);
+
+  // Exercise the menu's actual filter and export callbacks against the stored attempts.
+  const menuSource = fs.readFileSync('assets/scripts/view/MainMenuScene.ts', 'utf8');
+  const menuAst = ts.createSourceFile('MainMenuScene.ts', menuSource, ts.ScriptTarget.Latest, true);
+  const menuClass = menuAst.statements.find(node => ts.isClassDeclaration(node) && node.name?.text === 'MainMenuScene');
+  const openRecords = menuClass.members.find(member => member.name?.getText(menuAst) === 'openPlaytestRecords');
+  const controlCallbacks = new Map();
+  const searchField = { string: '' };
+  let exported;
+  const menuContext = vm.createContext({
+    ...require('../assets/scripts/core/PlaytestRecord.ts'),
+    BUILD_FEATURES: { localPlaytest: true }, t: key => key, readPlaytestRecords,
+    Node: class {
+      children = [];
+      addChild(child) { this.children.push(child); }
+    },
+    Label: { Overflow: { SHRINK: 1 } }, HorizontalTextAlignment: { LEFT: 0 },
+    TEXT_SUBTITLE: '', TEXT_TITLE: '', TEXT_PRIMARY: '', BTN_CONTINUE: '', BTN_LEVEL_COMPLETED: '',
+    document: { createElement: () => ({ click() {}, remove() {} }), body: { appendChild() {} } },
+    URL: { createObjectURL: blob => { exported = JSON.parse(blob.text); return 'blob:test'; }, revokeObjectURL() {} },
+    Blob: class { constructor(parts) { this.text = parts.join(''); } },
+    setTimeout: callback => callback(),
+  });
+  const code = `class Menu { ${openRecords.getText(menuAst)} }; globalThis.Menu = Menu;`;
+  vm.runInContext(ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText, menuContext);
+  const menu = new menuContext.Menu();
+  Object.assign(menu, {
+    closeModal() {},
+    openModal() { return { panel: { addChild() {} } }; },
+    makeInputField() { return searchField; },
+    makeRectButton(_parent, _x, _y, _width, _height, _color, callback) { return { node: { callback } }; },
+    makeLabel(parent, text) {
+      if (parent.callback) controlCallbacks.set(text, parent.callback);
+      return { string: text };
+    },
+  });
+  menu.openPlaytestRecords();
+  searchField.string = '94753 choose_phase';
+  controlCallbacks.get('playtest.search')();
+  controlCallbacks.get('playtest.export')();
+  assert.deepEqual(exported, stored);
+  controlCallbacks.get('playtest.batch')();
+  assert.deepEqual(exported, [stored]);
 });
 
 test('Classic keeps single-column rolling and sequential phase completion', () => {

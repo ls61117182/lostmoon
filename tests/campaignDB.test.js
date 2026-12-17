@@ -52,10 +52,10 @@ assertContains('assets/scripts/core/LevelDB.ts', "id: CAMPAIGN_CHAPTER_ID");
 assertContains('assets/scripts/core/LevelDB.ts', "entryKind: 'campaign'");
 assertContains('assets/scripts/core/LevelDB.ts', 'alwaysUnlocked: !!campaign.generator');
 assertContains('assets/scripts/view/MainMenuScene.ts', 'meta.alwaysUnlocked === true');
-assertContains('assets/scripts/core/GameSession.ts', 'selectCampaign(levelId: number, campaignId: string)');
+assertContains('assets/scripts/core/GameSession.ts', 'selectCampaign(levelId: number, campaignId: string, practice?: RoadChallenge)');
 assertContains('assets/scripts/core/GameSession.ts', 'get isCampaign()');
 assertContains('assets/scripts/view/MainMenuScene.ts', "meta.entryKind === 'campaign'");
-assertContains('assets/scripts/view/MainMenuScene.ts', 'GameSession.selectCampaign(meta.id, meta.campaignId)');
+assertContains('assets/scripts/view/MainMenuScene.ts', 'GameSession.selectCampaign(meta.id, meta.campaignId, challenge)');
 assertContains('assets/scripts/view/BattleScene.ts', 'private campaignRuntime');
 assertContains('assets/scripts/view/BattleScene.ts', 'loadSelectedCampaignFromSession');
 assertContains('assets/scripts/view/BattleScene.ts', 'redrawCampaignShadow');
@@ -65,7 +65,10 @@ assertContains('assets/scripts/view/BattleScene.ts', 'carryPlayerTankToNextSegme
 assertContains('assets/scripts/view/BattleScene.ts', 'currentTurnEndMissionId');
 assertContains('assets/scripts/view/BattleScene.ts', 'CAMPAIGN_CHAPTER_ID');
 assertContains('assets/scripts/view/BattleScene.ts', 'private campaignViewTiles()');
-assertContains('assets/scripts/view/BattleScene.ts', 'this.hexSize = this.standardHexSize * this.mapFitScale()');
+// Campaign pans keep a fixed hex scale and center each segment independently.
+assertContains('assets/scripts/view/BattleScene.ts', 'this.hexSize = this.standardHexSize;');
+assertContains('assets/scripts/view/BattleScene.ts', 'this.cameraReferenceTilesForSegment(index)');
+assertContains('assets/scripts/view/BattleScene.ts', 'buildJunctionCampaign(campaign)');
 assertContains('assets/scripts/view/BattleScene.ts', 'private campaignViewSegmentIndexOverride');
 assertContains('assets/scripts/view/BattleScene.ts', 'this.campaignViewSegmentIndexOverride = previousIndex');
 assertContains('assets/scripts/view/BattleScene.ts', 'this.startCampaignPanToSegment(nextIndex)');

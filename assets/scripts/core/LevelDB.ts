@@ -369,17 +369,46 @@ function hasLS(): boolean {
   }
 }
 
+let cachedMenuRaw: string | null | undefined;
+let cachedMenuState: MenuState | null = null;
+
+function cloneMenuState(s: MenuState): MenuState {
+  const chapterProgress: MenuState['chapterProgress'] = {};
+  for (const key of Object.keys(s.chapterProgress) as ChapterId[]) {
+    const entry = s.chapterProgress[key];
+    if (entry) {
+      chapterProgress[key] = {
+        unlockedLevel: entry.unlockedLevel,
+        completedLevels: entry.completedLevels.slice(),
+      };
+    }
+  }
+  return {
+    ...s,
+    completedLevels: s.completedLevels.slice(),
+    chapterProgress,
+  };
+}
+
 function readState(): MenuState {
   if (!hasLS()) return { ...DEFAULT_STATE, chapterProgress: emptyChapterProgress() };
   try {
     const raw = localStorage.getItem(MENU_STATE_KEY);
-    if (!raw) return { ...DEFAULT_STATE, chapterProgress: emptyChapterProgress() };
+    if (raw === cachedMenuRaw && cachedMenuState) {
+      return cloneMenuState(cachedMenuState);
+    }
+    if (!raw) {
+      const def = { ...DEFAULT_STATE, chapterProgress: emptyChapterProgress() };
+      cachedMenuRaw = raw;
+      cachedMenuState = cloneMenuState(def);
+      return def;
+    }
     const parsed = JSON.parse(raw) as Partial<MenuState> & { volume?: number };
     const legacyVol = typeof parsed.volume === 'number'
       ? clamp(parsed.volume, 0, 100)
       : undefined;
     const chapterProgress = normalizeChapterProgress(parsed);
-    return {
+    const state: MenuState = {
       unlockedLevel: Math.max(
         MIN_UNLOCKED_LEVEL,
         clamp(parsed.unlockedLevel ?? DEFAULT_STATE.unlockedLevel, 1, LEVELS.length),
@@ -393,8 +422,13 @@ function readState(): MenuState {
       gameMode: normalizeSelectedGameMode(parsed.gameMode),
       selectedPlayerTankKind: normalizeSelectedPlayerTankKind(parsed.selectedPlayerTankKind),
     };
+    cachedMenuRaw = raw;
+    cachedMenuState = cloneMenuState(state);
+    return state;
   } catch (e) {
     console.warn('[LevelDB] 解析菜单存档失败，重置', e);
+    cachedMenuRaw = undefined;
+    cachedMenuState = null;
     return { ...DEFAULT_STATE, chapterProgress: emptyChapterProgress() };
   }
 }
@@ -402,7 +436,10 @@ function readState(): MenuState {
 function writeState(s: MenuState): void {
   if (!hasLS()) return;
   try {
-    localStorage.setItem(MENU_STATE_KEY, JSON.stringify(s));
+    const raw = JSON.stringify(s);
+    localStorage.setItem(MENU_STATE_KEY, raw);
+    cachedMenuRaw = raw;
+    cachedMenuState = cloneMenuState(s);
   } catch (e) {
     console.warn('[LevelDB] 写入菜单存档失败', e);
   }

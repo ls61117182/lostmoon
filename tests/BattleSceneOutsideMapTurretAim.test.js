@@ -60,15 +60,16 @@ console.log('Outside-map turret direction tests passed');
 const ast = ts.createSourceFile('BattleScene.ts', source, ts.ScriptTarget.Latest, true);
 const productionScene = ast.statements.find(node => ts.isClassDeclaration(node) && node.name?.text === 'BattleScene');
 const getMethod = name => productionScene.members.find(node => ts.isMethodDeclaration(node) && node.name.getText(ast) === name).getText(ast);
+const { battleHudLayout } = require('./helpers/BattleSceneMethods.cjs').loadProjectTs('../../assets/scripts/view/BattleHudLayout.ts');
 const layout = getMethod('layoutBattleHud');
 const layoutPrefix = layout.slice(0, layout.indexOf('this.missionTitleLabel')) + '}';
 const harnessCode = ts.transpile(`class Harness {
   ${layoutPrefix}
   ${['outsideMapTurretAimDirection', 'outsideMapTurretAimPositions', 'shouldCombatLogTouchTargetMap', 'showOutsideMapTurretInput', 'onTouchMap', 'pixelToNearestAxial', 'tryAimShermanTurretAtFogTile', 'onMapPanStart', 'onMapPanMove', 'onMapPanCancel', 'mapPanBlocked', 'applyMapViewPosition'].map(getMethod).join('\n')}
 }`, { target: ts.ScriptTarget.ES2020 });
-const Harness = new Function('UITransform', 'Vec3', 'visibleSizeInRootSpace', 'UI_ROOT_SCALE', 'BOTTOM_CONTROL_SAFE_INSET', 'hexDistance', 'fireDirectionTo', 'diagonalGunnerClickPreference', 'MG_MAX_RANGE', 'currentGunnerVisionRange', 'unitTurretHex', `${harnessCode}; return Harness;`)(
+const Harness = new Function('UITransform', 'Vec3', 'visibleSizeInRootSpace', 'UI_ROOT_SCALE', 'battleHudLayout', 'GameSession', 'BattleScene', 'hexDistance', 'fireDirectionTo', 'diagonalGunnerClickPreference', 'MG_MAX_RANGE', 'currentGunnerVisionRange', 'unitTurretHex', `${harnessCode}; return Harness;`)(
   {}, class { constructor(x, y) { this.x = x; this.y = y; } },
-  () => ({ width: 1280, height: 1100 }), 1.5, 60, distance, directionTo, () => null, 1, gunnerRange, require('./helpers/BattleSceneMethods.cjs').footprintGlobals.unitTurretHex,
+  () => ({ width: 1280, height: 1100 }), 1.5, battleHudLayout, { isPvp: false }, { COMBAT_LOG_H0: 432 }, distance, directionTo, () => null, 1, gunnerRange, require('./helpers/BattleSceneMethods.cjs').footprintGlobals.unitTurretHex,
 );
 const host = new Harness();
 let inputSize;

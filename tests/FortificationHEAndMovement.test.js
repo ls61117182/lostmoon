@@ -199,7 +199,8 @@ test('queued classic and off-region moves cannot bypass restrictions at executio
   }
 });
 
-const PreviewScene=sceneMethods(['drawAttackableHighlights','diceRuleModalSpec'],{
+const PreviewScene=sceneMethods(['drawAttackableHighlights','diceRuleModalSpec',
+  'playerWeaponContext','playerMainGunContext','playerMainGunTargetRejection'],{
   ...types,...hex,...combat,GameSession:{gameMode:'hardcore'},t:key=>key,
   getGameModeConfig:()=>({expandedTurretDirections:false}),ambushHitThresholdModifier:()=>0,isMainGunSuppressionAttack,
 });
@@ -210,10 +211,11 @@ test('actual HE map previews and dice details show the directional destruction-o
     ctx.map.get(ctx.target.pos).fortification={kind:'gun_pit',connections:'100100'};
     Object.assign(scene,{
       g:{},mission:{sherman:ctx.attacker,map:ctx.map,data:{},smokeHexes:new Set()},selectedGunHitThresholdModifier:0,
-      playerMainGunHexTargets:()=>[ctx.target],isUnitVisible:()=>true,allUnits:()=>[ctx.attacker,ctx.target],currentWeather:()=>undefined,
+      playerMainGunHexTargets:()=>[ctx.target],isUnitVisible:()=>true,isHexVisible:()=>true,
+      allUnits:()=>[ctx.attacker,ctx.target],currentWeather:()=>undefined,
       campaignMainGunHitThresholdModifier:()=>0,playerMainGunHitThresholdModifierDetails:()=>[],canTurretReachDirection:()=>true,
       turretTargetDirection:()=>1,project:()=>({x:0,y:0}),canDirectlyAttackUrbanBuilding:()=>false,
-      spawnPreviewLabel:(_x,_y,need,probability)=>labels.push({need,probability}),
+      drawShotPreview:(_pos,{checks})=>labels.push({need:checks[0].threshold,probability:checks[0].probability}),
     });
     scene.drawAttackableHighlights();assert.equal(labels[0].need,10);assert.equal(labels[0].probability,combat.probHit2d6(10));
     const he=combat.rollHighExplosiveAttack(ctx,rng()),spec=scene.diceRuleModalSpec({report:{},highExplosiveReport:he},'he');

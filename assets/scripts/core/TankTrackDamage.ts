@@ -1,4 +1,5 @@
 import type { Unit } from './types';
+import { savedVisualRandom } from './SavedVisualRandom';
 
 /** Cosmetic randomness is separate from the dice RNG and sampled once per damage. */
 function newTrackDamage(incomingAngle?: number, random = Math.random): NonNullable<Unit['trackDamage']> {
@@ -12,7 +13,7 @@ function newTrackDamage(incomingAngle?: number, random = Math.random): NonNullab
 }
 
 /** Lateral hits damage the facing side. Frontal/rear hits may damage either track. */
-export function immobilizeTank(unit: Unit, incomingAngle?: number, random = Math.random): void {
+export function immobilizeTank(unit: Unit, incomingAngle?: number, random = savedVisualRandom(unit)): void {
   if (!unit.paralyzed) unit.trackDamage = newTrackDamage(incomingAngle, random);
   unit.paralyzed = true;
 }
@@ -22,7 +23,7 @@ export function ensureTankTrackDamage(unit: Unit): NonNullable<Unit['trackDamage
   const visual = unit.trackDamage;
   if (!visual || (visual.side !== 'left' && visual.side !== 'right')
       || !Number.isFinite(visual.position) || visual.position < 1 / 3 || visual.position > 2 / 3) {
-    unit.trackDamage = newTrackDamage();
+    unit.trackDamage = newTrackDamage(undefined, savedVisualRandom(unit));
   }
   return unit.trackDamage!;
 }

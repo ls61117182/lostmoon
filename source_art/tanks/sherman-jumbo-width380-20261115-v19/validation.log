@@ -1,0 +1,213 @@
+$ pnpm run tank:build && pnpm run tank:audit && node --test tests/prepareTankArt.test.js tests/MausBattleRendering.test.js tests/topDownTankFacing.test.js tests/GermanTankCamouflage.test.js tests/levelEditorTankCamouflage.test.js tests/TankVisualDebuggerCamouflage.test.js && pnpm run typecheck
+$ node tools/buildTankVisualDB.js
+[buildTankVisualDB] OK  35 rows -> assets\scripts\core\TankVisualDB.ts
+$ node tools/auditTankAssets.cjs
+[tank:audit] sherman                  OK  top=199x84 destroyed=158x84
+[tank:audit] sherman76                OK  top=199x84 destroyed=158x84
+[tank:audit] sherman_jumbo            OK  top=199x84 destroyed=158x84
+[tank:audit] m26_pershing             OK  top=279x73 destroyed=131x73
+[tank:audit] t34                      OK  top=163x69 destroyed=143x69
+[tank:audit] t34_85                   OK  top=239x69 destroyed=143x69
+[tank:audit] kv1                      OK  top=142x71 destroyed=142x71
+[tank:audit] is2                      OK  top=188x48 destroyed=100x48
+[tank:audit] tiger                    OK  top=247x85 destroyed=151x85
+[tank:audit] tiger [late_war]         OK  top=247x85 destroyed=151x85
+[tank:audit] tigerking                OK  top=374x104 destroyed=200x104
+[tank:audit] tigerking [late_war]     OK  top=374x104 destroyed=200x104
+[tank:audit] maus                     OK  top=298x99 destroyed=258x99
+[tank:audit] maus [late_war]          OK  top=298x99 destroyed=258x99
+[tank:audit] panther                  OK  top=301x137 destroyed=256x136
+[tank:audit] panther [late_war]       OK  top=301x137 destroyed=256x136
+[tank:audit] panzer4                  OK  top=193x78 destroyed=149x78
+[tank:audit] panzer4 [late_war]       OK  top=193x78 destroyed=149x78
+[tank:audit] stug3                    OK  top=183x87 destroyed=183x87
+[tank:audit] stug3 [late_war]         OK  top=183x87 destroyed=183x87
+[tank:audit] su152                    OK  top=150x59 destroyed=150x59
+[tank:audit] panzer3                  OK  top=100x53 destroyed=100x53
+[tank:audit] panzer3 [late_war]       OK  top=100x53 destroyed=100x53
+[tank:audit] type97                   OK  top=104x42 destroyed=100x42
+[tank:audit] type95                   OK  top=100x51 destroyed=100x51
+[tank:audit] type4                    OK  top=100x50 destroyed=100x50
+[tank:audit] at_gun                   OK  top=150x113 destroyed=150x113
+[tank:audit] pak38                    OK  top=150x110 destroyed=150x110
+[tank:audit] pak43                    OK  top=200x80 destroyed=200x80
+[tank:audit] heavy_artillery          OK  top=100x70 destroyed=100x70
+[tank:audit] german_heavy_artillery   OK  top=100x70 destroyed=100x81
+[tank:audit] truck                    OK  top=100x50 destroyed=100x50
+[tank:audit] panzer3_m                OK  top=196x90 destroyed=148x90
+[tank:audit] panzer3_m [late_war]     OK  top=196x90 destroyed=148x90
+[tank:audit] flak88                   OK  top=150x150 destroyed=150x150
+[tank:audit] panzer3_m_no_schurzen    OK  top=214x83 destroyed=148x83
+[tank:audit] panzer3_m_no_schurzen [late_war] OK  top=214x83 destroyed=148x83
+[tank:audit] panzer3_n                OK  top=148x83 destroyed=148x83
+[tank:audit] panzer3_n [late_war]     OK  top=148x83 destroyed=148x83
+[tank:audit] panzer3_n_schurzen       OK  top=148x90 destroyed=148x90
+[tank:audit] panzer3_n_schurzen [late_war] OK  top=148x90 destroyed=148x90
+[tank:audit] sturmtiger               OK  top=150x90 destroyed=150x90
+[tank:audit] sturmtiger [late_war]    OK  top=150x90 destroyed=150x90
+[tank:audit] jagdtiger                OK  top=220x80 destroyed=220x80
+[tank:audit] jagdtiger [late_war]     OK  top=220x80 destroyed=220x80
+[tank:audit] elefant                  OK  top=200x83 destroyed=200x83
+[tank:audit] elefant [late_war]       OK  top=200x83 destroyed=200x83
+[tank:audit] jagdpanther              OK  top=200x82 destroyed=200x82
+[tank:audit] jagdpanther [late_war]   OK  top=200x82 destroyed=200x82
+[tank:audit] panzer4_f                OK  top=149x78 destroyed=149x78
+[tank:audit] panzer4_f [late_war]     OK  top=149x78 destroyed=149x78
+[tank:audit] PASS 35 tank(s)
+TAP version 13
+# Subtest: omitted mission paint defaults to grey and explicit paint is validated
+ok 1 - omitted mission paint defaults to grey and explicit paint is validated
+  ---
+  duration_ms: 5.5419
+  type: 'test'
+  ...
+# Subtest: paint follows German faction across player, allies, enemies and future units, excluding guns and foreign tanks
+ok 2 - paint follows German faction across player, allies, enemies and future units, excluding guns and foreign tanks
+  ---
+  duration_ms: 0.2738
+  type: 'test'
+  ...
+# Subtest: reinforcements and saved wrecks retain the level paint without unit-level flags
+ok 3 - reinforcements and saved wrecks retain the level paint without unit-level flags
+  ---
+  duration_ms: 3.2593
+  type: 'test'
+  ...
+# Subtest: the battle loader registers both complete skins; rendering can switch levels without stale caches
+ok 4 - the battle loader registers both complete skins; rendering can switch levels without stale caches
+  ---
+  duration_ms: 0.9759
+  type: 'test'
+  ...
+# Subtest: all 54 skins preserve source pixels and Cocos geometry while keeping every grey file untouched
+ok 5 - all 54 skins preserve source pixels and Cocos geometry while keeping every grey file untouched
+  ---
+  duration_ms: 283.2524
+  type: 'test'
+  ...
+# MausBattleRendering.test.js passed
+# Subtest: Maus grey wreck has the exact intact chassis silhouette
+ok 6 - Maus grey wreck has the exact intact chassis silhouette
+  ---
+  duration_ms: 6.3247
+  type: 'test'
+  ...
+# Subtest: Maus grey wreck preserves every intact detail outside local damage
+ok 7 - Maus grey wreck preserves every intact detail outside local damage
+  ---
+  duration_ms: 18.8838
+  type: 'test'
+  ...
+# Subtest: Maus late_war wreck has the exact intact chassis silhouette
+ok 8 - Maus late_war wreck has the exact intact chassis silhouette
+  ---
+  duration_ms: 3.6413
+  type: 'test'
+  ...
+# Subtest: Maus late_war wreck preserves every intact detail outside local damage
+ok 9 - Maus late_war wreck preserves every intact detail outside local damage
+  ---
+  duration_ms: 14.1488
+  type: 'test'
+  ...
+# Subtest: Maus turret uses the same neutral-gray paint baseline as its hull
+ok 10 - Maus turret uses the same neutral-gray paint baseline as its hull
+  ---
+  duration_ms: 13.7835
+  type: 'test'
+  ...
+# Subtest: debugger switches normal layers and wrecks together, retaining angles, transforms and parameter drafts
+ok 11 - debugger switches normal layers and wrecks together, retaining angles, transforms and parameter drafts
+  ---
+  duration_ms: 10.2676
+  type: 'test'
+  ...
+# Subtest: Maus debugger shows two adjacent runtime cells around the hull midpoint at the configured scale
+ok 12 - Maus debugger shows two adjacent runtime cells around the hull midpoint at the configured scale
+  ---
+  duration_ms: 1.7379
+  type: 'test'
+  ...
+# Subtest: failed alternate imports are reported, cannot show a grey wreck as camouflage, and can be retried
+ok 13 - failed alternate imports are reported, cannot show a grey wreck as camouflage, and can be retried
+  ---
+  duration_ms: 1.0186
+  type: 'test'
+  ...
+# Subtest: rider toggle shares the hull renderer, preserves drafts and hides riders on wrecks and non-tanks
+ok 14 - rider toggle shares the hull renderer, preserves drafts and hides riders on wrecks and non-tanks
+  ---
+  duration_ms: 1.0007
+  type: 'test'
+  ...
+# Subtest: fixed-gun tank preview also attaches riders to its body sprite
+ok 15 - fixed-gun tank preview also attaches riders to its body sprite
+  ---
+  duration_ms: 0.6859
+  type: 'test'
+  ...
+# Subtest: the real editor button and export builder roundtrip late war and explicitly clear inherited paint
+ok 16 - the real editor button and export builder roundtrip late war and explicitly clear inherited paint
+  ---
+  duration_ms: 12.0305
+  type: 'test'
+  ...
+# Subtest: initial editor state, imports and new-mission resets read or reset paint instead of leaking between drafts
+ok 17 - initial editor state, imports and new-mission resets read or reset paint instead of leaking between drafts
+  ---
+  duration_ms: 29.6279
+  type: 'test'
+  ...
+# Subtest: accepts pnpm separator and parses a dry-run manifest invocation
+ok 18 - accepts pnpm separator and parses a dry-run manifest invocation
+  ---
+  duration_ms: 1.0393
+  type: 'test'
+  ...
+# Subtest: allows the Maus 250px hull while retaining the standard 150px limit
+ok 19 - allows the Maus 250px hull while retaining the standard 150px limit
+  ---
+  duration_ms: 0.1187
+  type: 'test'
+  ...
+# Subtest: validates the single-tank manifest contract
+ok 20 - validates the single-tank manifest contract
+  ---
+  duration_ms: 0.6321
+  type: 'test'
+  ...
+# Subtest: measures alpha content bounds at the configured threshold
+ok 21 - measures alpha content bounds at the configured threshold
+  ---
+  duration_ms: 0.1755
+  type: 'test'
+  ...
+# Subtest: transforms source-space points through crop, scale and padding
+ok 22 - transforms source-space points through crop, scale and padding
+  ---
+  duration_ms: 0.1249
+  type: 'test'
+  ...
+# Subtest: expands a complete top canvas symmetrically around the hull
+ok 23 - expands a complete top canvas symmetrically around the hull
+  ---
+  duration_ms: 9.1961
+  type: 'test'
+  ...
+# topDownTankFacing.test.js passed
+# Subtest: tests\\topDownTankFacing.test.js
+ok 6 - tests\\topDownTankFacing.test.js
+  ---
+  duration_ms: 72.0166
+  type: 'test'
+  ...
+1..24
+# tests 24
+# suites 0
+# pass 24
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1331.8728
+$ tsc --noEmit -p tsconfig.json

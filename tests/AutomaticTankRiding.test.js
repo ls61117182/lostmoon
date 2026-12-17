@@ -143,7 +143,7 @@ test('remote snapshot playback cannot invent a boarding action on the observing 
 });
 
 test('unusable movement dice wait for Misc, while paired turns remain executable in the shared menu', () => {
-  const DiceScene = require('./helpers/BattleSceneMethods.cjs')(['playerDieActionItems', 'completePhaseDiceAction'], {
+  const DiceScene = require('./helpers/BattleSceneMethods.cjs')(['playerDieActionItems', 'adjacentPartners', 'completePhaseDiceAction'], {
     ...riding, GameSession, classifyMoveDie: () => 'drive', isMainGunLoaded: () => true,
     t: key => key, PHASE_BTN_MOVE: 'move', DIE_ACTION_DOUBLES: 'pair', DIE_ACTION_UNAVAILABLE: 'disabled',
   });

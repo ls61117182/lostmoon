@@ -3,7 +3,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const root = path.resolve(__dirname, '..');
-const scene = fs.readFileSync(path.join(root, 'assets/scripts/view/BattleScene.ts'), 'utf8');
+const scene = fs.readFileSync(path.join(root, 'assets/scripts/view/BattleScene.ts'), 'utf8')
+  + '\n'
+  + fs.readFileSync(path.join(root, 'assets/scripts/view/BattleHudBuilder.ts'), 'utf8');
 const lang = fs.readFileSync(path.join(root, 'assets/scripts/core/LangDB.ts'), 'utf8');
 
 for (const shell of ['ap', 'he', 'hvap']) {

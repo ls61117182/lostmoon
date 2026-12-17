@@ -124,6 +124,8 @@ export interface AttackReport {
   overpenetrated?: boolean;
   /** 被过穿原位取消的起火 / 击毁结果；不会因此顺延到伤害表下一组。 */
   overpenetrationSuppressedEffects?: DamageEffect[];
+  /** Only effects actually cancelled by an upgrade after all prerequisite checks. */
+  upgradeSuppressedEffects?: DamageEffect[];
   /** 伤害检定分段：仅在 hit && penetrated 时有值 */
   damageDie?: number;       // 1d6 伤害表掷骰
   damageEffect?: DamageEffect;
@@ -822,6 +824,14 @@ export function effectiveArmorValue(ctx: AttackContext, face: ArmorFace): number
   return armorValue(ctx.target, face) + gunMantletArmorBonus(ctx);
 }
 
+function mainGunPenetrationCheck(ctx: AttackContext, face: ArmorFace) {
+  const gunMantletArmor = gunMantletArmorBonus(ctx);
+  const armor = armorValue(ctx.target, face) + gunMantletArmor;
+  const penetrationBreakdown = attackEffectivePenetrationBreakdown(ctx);
+  const pen = penetrationBreakdown.penetration;
+  return { armor, gunMantletArmor, penetrationBreakdown, pen, penThreshold: armor - pen };
+}
+
 /** Shared by bunker HE resolution and its damage-threshold preview. */
 export function bunkerHighExplosiveThresholds(ctx: AttackContext): { fireThreshold: number; destroyThreshold: number } {
   ctx = positionAttackContext(ctx);
@@ -934,6 +944,18 @@ export function infantryHasHighExplosiveCover(ctx: AttackContext): boolean {
   return infantryHighExplosiveCoverValue(ctx) > 0 || highExplosiveFortificationCoverValue(ctx) > 0;
 }
 
+function highExplosiveInfantryThresholds(cover: number, power: number, suppressBase: number, fortification: number) {
+  return { destroyThreshold: 12 + cover + fortification - power, suppressThreshold: suppressBase + cover - power };
+}
+
+function tankHighExplosiveThresholds(armor: number, power: number) {
+  return { paralyzeThreshold: armor - power, fireThreshold: armor + 4 - power, destroyThreshold: armor + 8 - power };
+}
+
+function heRepeatingFireDestroys(ctx: AttackContext): boolean {
+  return (ctx.target.fireLevel ?? 0) > 0 && (isHeavyArtilleryUnit(ctx.target) || !isProtagonistTarget(ctx));
+}
+
 export function rollHighExplosiveInfantryOutcome(
   coverValue: number,
   highExplosivePower: number,
@@ -949,23 +971,33 @@ export function rollHighExplosiveInfantryOutcome(
 } {
   const dice: [number, number] = [rng.d6(), rng.d6()];
   const roll = dice[0] + dice[1];
-  const destroyThreshold = 12 + coverValue + destroyOnlyCoverValue - highExplosivePower;
-  const suppressThreshold = suppressBase + coverValue - highExplosivePower;
+  const { destroyThreshold, suppressThreshold } =
+    highExplosiveInfantryThresholds(coverValue, highExplosivePower, suppressBase, destroyOnlyCoverValue);
   const outcome = roll >= destroyThreshold
     ? 'destroyed'
     : roll >= suppressThreshold ? 'suppressed' : 'none';
   return { dice, roll, destroyThreshold, suppressThreshold, outcome };
 }
 
+/** The same aimed hit check is used for the preview and the eventual roll. */
+function mainGunHitCheck(ctx: AttackContext, highExplosive = ctx.shellType === 'he') {
+  ctx = positionAttackContext(ctx);
+  const { attacker, target } = ctx;
+  const shootingPortAttack = isBunkerShootingPortAttack(ctx);
+  const infantryVsATGunCrew = !highExplosive && isFootUnit(attacker) && isControlledATGun(target);
+  const breakdown = infantryVsATGunCrew
+    ? hitBreakdown({ ...ctx, target: { ...target, stats: { ...target.stats, size: target.atGunCrewTargetSize ?? 0 } } })
+    : hitBreakdown(ctx);
+  const automaticHit = (ctx.hardcoreHeavyArtilleryRules === true && isHeavyArtilleryUnit(target) && !shootingPortAttack)
+    || (highExplosive && ((isFootUnit(target) && target.kind !== 'officer') || isAntiTankGunUnit(target)));
+  return { breakdown, automaticHit, shootingPortAttack, infantryVsATGunCrew, modifiers: mainGunHitThresholdModifierDetails(ctx) };
+}
+
 /** Resolve hardcore HE without any AP penetration, range falloff or damage-table roll. */
 export function rollHighExplosiveAttack(ctx: AttackContext, rng: RNG): HighExplosiveReport {
   ctx = positionAttackContext(ctx);
   const { attacker, target } = ctx;
-  const lockedHitBreakdown = hitBreakdown(ctx);
-  const shootingPortAttack = isBunkerShootingPortAttack(ctx);
-  const automaticHit = (isFootUnit(target) && target.kind !== 'officer')
-    || isAntiTankGunUnit(target)
-    || (ctx.hardcoreHeavyArtilleryRules === true && isHeavyArtilleryUnit(target) && !shootingPortAttack);
+  const { breakdown: lockedHitBreakdown, shootingPortAttack, automaticHit, modifiers: hitModifiers } = mainGunHitCheck(ctx, true);
   const d1 = automaticHit ? 0 : rng.d6();
   const d2 = automaticHit ? 0 : rng.d6();
   const roll = automaticHit ? 0 : d1 + d2;
@@ -974,7 +1006,6 @@ export function rollHighExplosiveAttack(ctx: AttackContext, rng: RNG): HighExplo
   // Heavy-artillery ordinary fire is automatic. A failed shooting-port attempt
   // also lands on the bunker and therefore continues into the normal HE check.
   const hit = automaticHit || shootingPortAttack || roll >= threshold;
-  const hitModifiers = mainGunHitThresholdModifierDetails(ctx);
   const power = attacker.stats.highExplosivePower ?? 0;
   const base: HighExplosiveReport = {
     incomingAngle: attackDirectionRuleFor(ctx).incomingAngle,
@@ -1054,7 +1085,7 @@ export function rollHighExplosiveAttack(ctx: AttackContext, rng: RNG): HighExplo
     const rolledOutcome: HighExplosiveOutcome = effectRoll >= destroyThreshold
       ? 'destroyed'
       : effectRoll >= fireThreshold ? 'fire' : 'none';
-    const destroyedByRepeatFire = rolledOutcome === 'fire' && (target.fireLevel ?? 0) > 0;
+    const destroyedByRepeatFire = rolledOutcome === 'fire' && heRepeatingFireDestroys(ctx);
     const outcome: HighExplosiveOutcome = destroyedByRepeatFire ? 'destroyed' : rolledOutcome;
     return {
       ...base,
@@ -1072,17 +1103,14 @@ export function rollHighExplosiveAttack(ctx: AttackContext, rng: RNG): HighExplo
   if (isTankUnit(target) || isTrainUnit(target)) {
     const effectDice: [number, number] = [rng.d6(), rng.d6()];
     const effectRoll = effectDice[0] + effectDice[1];
-    const paralyzeThreshold = armor - power;
-    const fireThreshold = armor + 4 - power;
-    const destroyThreshold = armor + 8 - power;
+    const { paralyzeThreshold, fireThreshold, destroyThreshold } = tankHighExplosiveThresholds(armor, power);
     const rolledOutcome: HighExplosiveOutcome = effectRoll >= destroyThreshold
       ? 'destroyed'
       : effectRoll >= fireThreshold ? 'fire'
         : effectRoll >= paralyzeThreshold && !isTrainUnit(target) ? 'paralyzed' : 'none';
     const destroyedByRepeatFire = hit
       && rolledOutcome === 'fire'
-      && !isProtagonistTarget(ctx)
-      && (target.fireLevel ?? 0) > 0;
+      && heRepeatingFireDestroys(ctx);
     const outcome: HighExplosiveOutcome = !hit
       ? 'none'
       : destroyedByRepeatFire ? 'destroyed' : rolledOutcome;
@@ -1192,6 +1220,7 @@ function resolveDamageTableEffects(
   targetClass: DamageTargetClass,
   damageCheckType: DamageCheckType,
   die: number,
+  suppressed: DamageEffect[],
 ): DamageEffectStep[] {
   const entry = DAMAGE_TABLE[targetClass][damageCheckType][die];
   for (const group of entry.groups) {
@@ -1202,7 +1231,11 @@ function resolveDamageTableEffects(
     if (applicable.length > 0) {
       return applicable
         .map(effect => damageEffectStepFrom(target, effect))
-        .filter(step => !isDamageEffectSuppressed(target, step.effect));
+        .filter(step => {
+          if (!isDamageEffectSuppressed(target, step.effect)) return true;
+          suppressed.push(step.effect);
+          return false;
+        });
     }
   }
   return [];
@@ -1236,24 +1269,10 @@ export function rollAttack(ctx: AttackContext, rng: RNG): AttackReport {
   const pacific = isPacificCombat(ctx);
   const protagonistTarget = isProtagonistTarget(ctx);
   const heavyArtilleryRules = ctx.hardcoreHeavyArtilleryRules === true && isHeavyArtilleryUnit(target);
-  const shootingPortAttack = isBunkerShootingPortAttack(ctx);
-  const automaticHit = heavyArtilleryRules && !shootingPortAttack;
+  const { breakdown: lockedHitBreakdown, shootingPortAttack, automaticHit, infantryVsATGunCrew, modifiers: hitModifiers } = mainGunHitCheck(ctx, false);
   const d1 = automaticHit ? 0 : rng.d6();
   const d2 = automaticHit ? 0 : rng.d6();
   const roll = automaticHit ? 0 : d1 + d2;
-  const infantryVsATGunCrew = isFootUnit(attacker) && isControlledATGun(target);
-  const lockedHitBreakdown = infantryVsATGunCrew
-    ? hitBreakdown({
-        ...ctx,
-        target: {
-          ...target,
-          stats: {
-            ...target.stats,
-            size: target.atGunCrewTargetSize ?? 0,
-          },
-        },
-      })
-    : hitBreakdown(ctx);
   const threshold = lockedHitBreakdown.threshold;
   const shootingPortHit = shootingPortAttack ? roll >= threshold : undefined;
   // A failed shooting-port attempt still hits the bunker body and proceeds to
@@ -1265,7 +1284,6 @@ export function rollAttack(ctx: AttackContext, rng: RNG): AttackReport {
     automaticHit: automaticHit || undefined,
     shootingPortHit,
   };
-  const hitModifiers = mainGunHitThresholdModifierDetails(ctx);
   const commanderDeathTriggered = hit && hitDoublesKillOpenHatchCommander(ctx, d1, d2);
   const commanderShieldBlocked = commanderDeathTriggered && target.campaignCommanderShieldAvailable === true;
   const commanderKilledByHitDoubles = commanderDeathTriggered && !commanderShieldBlocked;
@@ -1341,15 +1359,11 @@ export function rollAttack(ctx: AttackContext, rng: RNG): AttackReport {
   const damageCheckType = ctx.directionalDamageCheck ? directionRule.damageCheckType : undefined;
   const damageTable = damageCheckType ?? 'front';
   const targetClass = damageCheckType ? damageTargetClassFor(target, protagonistTarget, ctx.unitDamageTargetClass) : null;
-  const gunMantletArmor = gunMantletArmorBonus(ctx);
-  const armor = armorValue(target, face) + gunMantletArmor;
-  const penetrationBreakdown = attackEffectivePenetrationBreakdown(ctx);
-  const pen = penetrationBreakdown.penetration;
+  const { armor, gunMantletArmor, penetrationBreakdown, pen, penThreshold } = mainGunPenetrationCheck(ctx, face);
 
   // 第二段：穿甲检定。Europe / Pacific 统一使用 2d6。
   const penDice = [rng.d6(), rng.d6()];
   const penDie = penDice.reduce((a, b) => a + b, 0);
-  const penThreshold = armor - pen;
   const penetrated = penDie >= penThreshold;
   if (isTrainUnit(target)) {
     const overpenetrated = penetrated && ctx.overpenetration === true && ctx.attackKind !== 'mg'
@@ -1380,8 +1394,9 @@ export function rollAttack(ctx: AttackContext, rng: RNG): AttackReport {
     && !directDestroyOnBurningTank
     && (!!targetClass || !(pacific && !protagonistTarget));
   const stagedDamageDie = damagePossible ? rng.d6() : undefined;
+  const suppressed: DamageEffect[] = [];
   const rawStagedDamageEffects = stagedDamageDie !== undefined && targetClass
-    ? resolveDamageTableEffects(target, targetClass, damageTable, stagedDamageDie)
+    ? resolveDamageTableEffects(target, targetClass, damageTable, stagedDamageDie, suppressed)
     : undefined;
   let rawStagedDamageEffect = rawStagedDamageEffects
     ? primaryDamageEffect(rawStagedDamageEffects)
@@ -1461,6 +1476,7 @@ export function rollAttack(ctx: AttackContext, rng: RNG): AttackReport {
         damageCheckType, damageTargetClass: targetClass ?? undefined,
         penDie, penDice, penThreshold, penetrated, overpenetrated, overpenetrationSuppressedEffects,
         damageEffects: [],
+        ...(!overpenetrated ? { upgradeSuppressedEffects: ['destroyed' as DamageEffect] } : {}),
         stagedDamageDie, stagedDamageEffect, stagedDamageEffects, stagedCrewCheck,
         commanderKilledByHitDoubles,
         commanderShieldBlocked,
@@ -1488,6 +1504,9 @@ export function rollAttack(ctx: AttackContext, rng: RNG): AttackReport {
   // 第三段：伤害检定（§3.4 Step 3；Pacific 主角使用 M4 Damage 表）
   const damageDie = stagedDamageDie!;
   const damageEffect = stagedDamageEffect;
+  if (filteredStagedDamageEffect && !stagedDamageEffect) suppressed.push(filteredStagedDamageEffect);
+  const cancelled = suppressed.filter(effect => !overpenetrated || !isOverpenetrationSuppressedEffect(effect));
+  const protection = cancelled.length ? { upgradeSuppressedEffects: cancelled } : {};
   const damageEffects = stagedDamageEffects ?? (damageEffect ? [{ effect: damageEffect }] : []);
   if (!damageEffect && damageEffects.length === 0) {
     return {
@@ -1497,7 +1516,7 @@ export function rollAttack(ctx: AttackContext, rng: RNG): AttackReport {
       armorFace: face, armor, gunMantletArmor, penetration: pen, penetrationBreakdown,
       damageCheckType, damageTargetClass: targetClass ?? undefined,
       penDie, penDice, penThreshold, penetrated, overpenetrated, overpenetrationSuppressedEffects,
-      damageDie, damageEffects,
+      damageDie, damageEffects, ...protection,
       stagedDamageDie, stagedDamageEffect, stagedDamageEffects, stagedCrewCheck,
       commanderKilledByHitDoubles,
       commanderShieldBlocked,
@@ -1517,7 +1536,7 @@ export function rollAttack(ctx: AttackContext, rng: RNG): AttackReport {
     armorFace: face, armor, gunMantletArmor, penetration: pen, penetrationBreakdown,
     damageCheckType, damageTargetClass: targetClass ?? undefined,
     penDie, penDice, penThreshold, penetrated, overpenetrated, overpenetrationSuppressedEffects,
-    damageDie, damageEffect, damageEffects,
+    damageDie, damageEffect, damageEffects, ...protection,
     stagedDamageDie, stagedDamageEffect, stagedDamageEffects, stagedCrewCheck,
     crewCheck,
     commanderKilledByHitDoubles,
@@ -2092,9 +2111,7 @@ export function previewAttack(ctx: AttackContext): AttackPreview {
 
   const directionRule = attackDirectionRuleFor(ctx);
   const face = directionRule.armorFace;
-  const armor = effectiveArmorValue(ctx, face);
-  const pen = attackEffectivePenetration(ctx);
-  const penThreshold = armor - pen;
+  const { armor, pen, penThreshold } = mainGunPenetrationCheck(ctx, face);
   const penProb = probHit2d6(penThreshold);
 
   return {
@@ -2102,6 +2119,111 @@ export function previewAttack(ctx: AttackContext): AttackPreview {
     pen: { armorFace: face, armor, penetration: pen, threshold: penThreshold, probability: penProb },
     jointProbability: hitProb * penProb,
   };
+}
+
+export interface PlayerShotCheck {
+  labelKey: string;
+  threshold: number;
+  probability: number;
+  hitBreakdown?: HitBreakdown;
+  hitModifiers?: HitThresholdModifierDetail[];
+}
+
+export interface PlayerShotProbability {
+  checks: PlayerShotCheck[];
+  /** Combined independent MG fire reports the chance that at least one weapon hits. */
+  combinedMGProbability?: number;
+  hitBreakdown?: HitBreakdown;
+  hitModifiers?: HitThresholdModifierDetail[];
+  penetration?: AttackPreview['pen'];
+  penetrationSource?: EffectivePenetrationBreakdown;
+  mantletArmor?: number;
+  highExplosive?: {
+    power: number; coverSource?: InfantryHighExplosiveCoverSource; fortification: number;
+    armor?: number; repeatFire?: boolean;
+  };
+}
+
+/** Pure probability snapshot of the primary target. Collateral and hidden occupants are never enumerated. */
+export function playerShotProbability(ctx: AttackContext): PlayerShotProbability {
+  const check = (labelKey: string, threshold: number): PlayerShotCheck =>
+    ({ labelKey, threshold, probability: probHit2d6(threshold) });
+  if (ctx.attackKind === 'mg') {
+    const combined = ctx.tankMachineGun === 'both';
+    const contexts = combined
+      ? [{ ...ctx, tankMachineGun: 'coaxial' as const }, { ...ctx, tankMachineGun: 'hull' as const }]
+      : [ctx];
+    const checks = contexts.map(weapon => {
+      const threshold = mgHitThreshold(weapon);
+      return {
+        labelKey: weapon.tankMachineGun === 'hull' ? 'attack.preview.hullMG'
+          : weapon.tankMachineGun === 'coaxial' ? 'attack.preview.coaxialMG' : 'attack.preview.hit',
+        threshold,
+        probability: Math.max(0, Math.min(1, (maxMGHitRoll(weapon) + 1 - threshold) / 6)),
+        hitBreakdown: mgHitBreakdown(weapon),
+        hitModifiers: mgHitThresholdModifierDetails(weapon),
+      };
+    });
+    return {
+      checks,
+      combinedMGProbability: combined ? 1 - checks.reduce((miss, result) => miss * (1 - result.probability), 1) : undefined,
+    };
+  }
+
+  ctx = positionAttackContext(ctx);
+  const { attacker, target } = ctx;
+  const he = ctx.shellType === 'he';
+  const hit = mainGunHitCheck(ctx);
+  const checks: PlayerShotCheck[] = [];
+  if (!hit.automaticHit) {
+    checks.push(check(hit.shootingPortAttack ? 'attack.preview.slit' : 'attack.preview.hit', hit.breakdown.threshold));
+  }
+  const result: PlayerShotProbability = {
+    checks, hitBreakdown: hit.automaticHit ? undefined : hit.breakdown,
+    hitModifiers: hit.automaticHit ? undefined : hit.modifiers,
+  };
+  if (he && (isFootUnit(target) || isAntiTankGunUnit(target))) {
+    const power = attacker.stats.highExplosivePower ?? 0;
+    const coverSource = infantryHighExplosiveCoverSource(ctx);
+    const cover = coverSource ? 1 : 0;
+    const fortification = highExplosiveFortificationCoverValue(ctx);
+    checks.push(check('attack.preview.destroy', highExplosiveDestroyThreshold(ctx)));
+    if (isFootUnit(target)) {
+      const thresholds = highExplosiveInfantryThresholds(cover, power, target.attachedToATGunId ? 8 : 6, fortification);
+      checks.push(check('attack.preview.suppressOrDestroy', thresholds.suppressThreshold));
+    }
+    result.highExplosive = { power, coverSource, fortification };
+  } else if (he && isHeavyArtilleryUnit(target) && hit.automaticHit) {
+    const { fireThreshold, destroyThreshold } = bunkerHighExplosiveThresholds(ctx);
+    checks.push(check('attack.preview.fireOrDestroy', fireThreshold));
+    const repeatFire = heRepeatingFireDestroys(ctx);
+    checks.push(check('attack.preview.destroy', repeatFire ? fireThreshold : destroyThreshold));
+    result.highExplosive = {
+      power: attacker.stats.highExplosivePower ?? 0, fortification: 0,
+      armor: effectiveArmorValue(ctx, attackDirectionRuleFor(ctx).armorFace), repeatFire,
+    };
+  } else if (he && (isTankUnit(target) || isTrainUnit(target))) {
+    const power = attacker.stats.highExplosivePower ?? 0;
+    const armor = effectiveArmorValue(ctx, attackDirectionRuleFor(ctx).armorFace);
+    const thresholds = tankHighExplosiveThresholds(armor, power);
+    const repeatFire = heRepeatingFireDestroys(ctx);
+    checks.push(check('attack.preview.fireOnHit', thresholds.fireThreshold));
+    checks.push(check('attack.preview.destroyOnHit', repeatFire ? thresholds.fireThreshold : thresholds.destroyThreshold));
+    if (!isTrainUnit(target)) checks.push(check('attack.preview.immobilizeOnHit', thresholds.paralyzeThreshold));
+    result.highExplosive = { power, fortification: 0, armor, repeatFire };
+  } else if (!he && !isAntiTankGunUnit(target) && !isFootUnit(attacker) && !hit.shootingPortAttack) {
+    const armorFace = attackDirectionRuleFor(ctx).armorFace;
+    const pen = mainGunPenetrationCheck(ctx, armorFace);
+    const penetration = check(hit.automaticHit ? 'attack.preview.penetrate' : 'attack.preview.penetrateOnHit', pen.penThreshold);
+    checks.push(penetration);
+    result.penetration = {
+      threshold: penetration.threshold, probability: penetration.probability,
+      armorFace, armor: pen.armor, penetration: pen.pen,
+    };
+    result.penetrationSource = pen.penetrationBreakdown;
+    result.mantletArmor = pen.gunMantletArmor;
+  }
+  return result;
 }
 
 /** Resolve every range, ray, elevation and armour calculation from the same physical endpoints. */

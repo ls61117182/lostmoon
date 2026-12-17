@@ -1,6 +1,6 @@
 import { BlockInputEvents, Color, Graphics, HorizontalTextAlignment, Label, Mask, Node, ScrollView, UITransform, VerticalTextAlignment } from 'cc';
 import { BattleCrewStatus, BattleStatistics, battleStatisticRate } from '../core/BattleStatistics';
-import { t } from '../core/Lang';
+import { getLang, t } from '../core/Lang';
 import { bindButtonPressScale } from './ButtonFeedback';
 import { playUiClick } from '../audio/GameAudio';
 import { drawMilitaryPanel, MILITARY_UI, styleMilitaryLabel } from './MilitaryUI';
@@ -17,6 +17,7 @@ export class BattleOutcomePanel {
   readonly root: Node;
   private title: Label;
   private subtitle: Label;
+  private setback: Label;
   private receivedTitle: Label;
   private receivedLabels: Label[] = [];
   private receivedValues: Label[] = [];
@@ -32,6 +33,7 @@ export class BattleOutcomePanel {
   private crewTitle: Label;
   private crewRows: Label[] = [];
   private retry: Label;
+  private campaignReport?: Label;
   private menu: Label;
   private viewBattlefieldLabel: Label;
   private returnReportLabel: Label;
@@ -48,6 +50,9 @@ export class BattleOutcomePanel {
     parent: Node, onRetry: () => void, onMenu: () => void,
     visibleSize: { width: number; height: number } = { width: 1280, height: 720 },
     private readonly onBattlefieldViewChanged: (viewing: boolean) => void = () => {},
+    private readonly onCrewFiles?: () => void,
+    onCampaignReport?: () => void,
+    private readonly practice = false,
   ) {
     this.root = this.node(parent, 'BattleOutcome', 0, 0, 1280, 720);
     this.backdrop = this.node(this.root, 'OutcomeBackdrop', 0, 0, 1280, 720);
@@ -59,6 +64,7 @@ export class BattleOutcomePanel {
     this.accent = this.node(panel, 'ResultAccent', 0, 0, 1100, 640).addComponent(Graphics);
     this.title = this.label(panel, 'Result', -260, 268, 480, 58, 46, GOLD, false);
     this.title.isBold = true;
+    this.setback = this.label(panel, 'CampaignSetback', 191, 267, 408, 42, 22, RED);
     this.subtitle = this.label(panel, 'Scope', 0, 222, 1000, 30, 18, MUTED, false);
     this.receivedTitle = this.label(panel, 'ReceivedTitle', -261, 187, 510, 28, 18, GOLD);
     for (let i = 0; i < 3; i++) {
@@ -82,6 +88,7 @@ export class BattleOutcomePanel {
     this.box(crew, 360, 268, CARD_FILL);
     this.killsTitle = this.label(kills, 'KillsTitle', 0, 108, 594, 28, 20, GOLD, false);
     this.crewTitle = this.label(crew, 'CrewTitle', 0, 108, 312, 28, 20, GOLD, false);
+    if (onCrewFiles) this.crewTitle.node.on(Node.EventType.TOUCH_END, () => { playUiClick(); onCrewFiles(); });
     const viewport = this.node(kills, 'KillsViewport', 0, -20, 594, 204);
     viewport.addComponent(Mask).type = Mask.Type.GRAPHICS_RECT;
     this.killsContent = this.node(viewport, 'KillsContent', 0, 102, 594, 204);
@@ -98,6 +105,11 @@ export class BattleOutcomePanel {
       () => this.setViewingBattlefield(true));
     this.retry = this.button(panel, 'RestartBtn', 0, -275, true, onRetry);
     this.menu = this.button(panel, 'BackToMenuBtn', 228, -275, false, onMenu);
+    if (onCampaignReport) {
+      [this.viewBattlefieldLabel, this.retry, this.menu].forEach((label, i) =>
+        label.node.parent!.setPosition(-342 + i * 228, -275, 0));
+      this.campaignReport = this.button(panel, 'CampaignReport', 342, -275, true, onCampaignReport);
+    }
     this.returnReportLabel = this.button(this.root, 'ReturnReportBtn', 0, 0, true,
       () => this.setViewingBattlefield(false), 256);
     this.returnReportLabel.node.parent!.active = false;
@@ -136,7 +148,9 @@ export class BattleOutcomePanel {
     if (changed) this.onBattlefieldViewChanged(viewing);
   }
 
-  refresh(stats: BattleStatistics, victory: boolean, pvp: boolean, campaign: boolean, turn: number, crew: readonly BattleCrewStatus[] = []): void {
+  refresh(stats: BattleStatistics, victory: boolean, pvp: boolean, campaign: boolean, turn: number, crew: readonly BattleCrewStatus[] = [],
+      rating?: number, defeatReason?: string): void {
+    this.setback.string = defeatReason ?? '';
     this.root.active = true;
     this.root.setSiblingIndex(this.root.parent!.children.length - 1);
     const color = victory ? GOLD : RED;
@@ -157,6 +171,7 @@ export class BattleOutcomePanel {
     }
     this.accent.close(); this.accent.fill();
     this.subtitle.string = t('outcome.report.scope', { turn })
+      + (victory && rating != null ? (getLang() === 'en' ? '   ·   Bonus ' : '   ·   可选目标评价 ') + rating + ' ★' : '')
       + (pvp ? ` · ${t(victory ? 'outcome.pvp.win' : 'outcome.pvp.lose')}` : '');
     this.receivedTitle.string = t('outcome.report.received');
     const counts = [stats.attacksReceived, stats.hitsReceived, stats.penetrationsReceived];
@@ -177,16 +192,20 @@ export class BattleOutcomePanel {
       this.fractions[i].string = t(i === 1 ? 'outcome.report.penFraction' : 'outcome.report.hitFraction', { hits, checks });
     });
     this.refreshKills(stats);
-    this.crewTitle.string = t('outcome.report.crew');
+    this.crewTitle.string = t(this.onCrewFiles ? 'crewBook.teamLead' : 'outcome.report.crew');
     this.crewRows.forEach((label, i) => {
       const member = crew[i];
       label.node.active = !!member;
       if (!member) return;
-      label.string = `${t(`crew.role.${member.slot}`)} — ${t(member.alive ? 'outcome.report.alive' : 'outcome.report.kia')}`;
+      const name = member.name ? member.name + ' · ' : '';
+      label.string = name + t(`crew.role.${member.slot}`) + ' — ' +
+        (member.result ?? t(member.alive ? 'outcome.report.alive' : 'outcome.report.kia'));
       label.color = member.alive ? TEXT : RED;
     });
     this.retry.string = t(campaign && !victory ? 'btn.retryCampaignSegment' : 'btn.restart');
+    if (defeatReason && !this.practice) this.retry.string = getLang() === 'en' ? 'Review retry' : '查看重试方案';
     this.menu.string = t('btn.backToMenu');
+    if (this.campaignReport) this.campaignReport.string = this.practice ? (getLang() === 'en' ? 'Crew records' : '车组战绩') : getLang() === 'en' ? 'Campaign report' : '战役报告';
     this.viewBattlefieldLabel.string = t('outcome.report.viewBattlefield');
     this.returnReportLabel.string = t('outcome.report.returnReport');
   }

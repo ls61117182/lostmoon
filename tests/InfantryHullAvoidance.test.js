@@ -112,17 +112,25 @@ test('all six headings clear real Sherman, Tiger and light-tank hull sizes witho
 
 test('open ground without a tank keeps the old formation, while wreck translation and rotation affect avoidance', () => {
   const { scene, squad, tank } = setup();
+  scene.infantrySharesHexWithOtherUnit = Scene.prototype.infantrySharesHexWithOtherUnit;
   const originalPos = { ...tank.pos };
   tank.destroyed = true;
+  tank.wreckPose = { x: 0.8, y: 0, angle: Math.PI / 2 };
+  const normal = facing.infantrySquadOffsets(100, false);
+  assert.deepEqual(plain(scene.infantryFormationOffsets(squad)), normal,
+    'a wreck at the edge of the hex should leave a clear formation in place');
   tank.wreckPose = { x: 0.1, y: 0, angle: 0.2 };
   const before = scene.infantryFormationKey(squad);
   tank.wreckPose = { x: 0.15, y: 0, angle: 0.4 };
   assert.notEqual(scene.infantryFormationKey(squad), before);
+  const body = scene.tankWreckCollisionBody(tank);
+  const scale = tankConfig.tankVisualConfigOf(tank.kind).destroyedFitScale;
+  const hull = boxCorners(body.x, body.y, body.halfLength * scale, body.halfWidth * scale, body.angle);
+  const gaps = scene.infantryFormationOffsets(squad).map((p, i) => polygonGap(spriteCorners(p, i), hull) * 100);
+  assert.ok(gaps.every(gap => gap > 0), 'all three soldiers should clear the wreck');
   assert.deepEqual(tank.pos, originalPos, 'visual avoidance never changes the rules position');
   tank.wreckWater = { sink: { elapsed: 0 } };
-  assert.deepEqual(plain(scene.infantryFormationOffsets(squad)), facing.infantrySquadOffsets(100, true));
-  scene.infantrySharesHexWithOtherUnit = () => false;
-  assert.deepEqual(plain(scene.infantryFormationOffsets(squad)), facing.infantrySquadOffsets(100, false));
+  assert.deepEqual(plain(scene.infantryFormationOffsets(squad)), normal);
 });
 
 test('crowded oversized hulls choose bounded deterministic positions with less overlap', () => {

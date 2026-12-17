@@ -1,4 +1,6 @@
 import { profileStorageKey } from './BuildProfile';
+import { copyAreaProgress, type AreaProgress } from './AreaObjectives';
+import type { ActionDieSlot, ReservedDie } from './ActionDice';
 import type { LoadedMission } from './MissionLoader';
 import type { MissionSource } from './CustomMissionStore';
 import type { ATGunCrewKind, BattleSideId, CrewLevels, CrewSkills, Direction, Faction, FireDirection, ShellType, ShermanCrew, Unit, UnitController, UnitKind, UnitLevel, WreckWaterState } from './types';
@@ -59,6 +61,7 @@ interface UnitSnapshot {
   wreckWater?: WreckWaterState;
   /** v3：烟雾掩护（谢尔曼 / 德军均可能） */
   smoked?: boolean;
+  hidden?: boolean;
   suppressed?: boolean;
   /** v3：仅谢尔曼 */
   fireLevel?: number;
@@ -104,6 +107,8 @@ export interface SaveData {
   /** Distinguishes old single-cell Maus positions from intentional half-exited two-cell positions. */
   twoHexFootprintVersion?: 1;
   battleStatistics?: BattleStatistics;
+  turnReport?: import('./TurnReport').ReportEntry[];
+  campaignCrew?: import('./CampaignCrew').CrewArchive;
   multiRegionState?: import('./types').MultiRegionState;
   multiRegionHistory?: unknown[];
   rngState?: number;
@@ -138,14 +143,21 @@ export interface SaveData {
   playerStep?: SavePlayerStep;
   /** Whether the phase-choice hatch button has already been used this player turn. */
   hatchChangedThisTurn?: boolean;
+  adjacentMoveUsedTurn?: number;
+  pairedRefundUsedTurn?: number;
+  retainedAttackRollId?: string;
+  chosenReserve?: ReservedDie;
+  radioRequest?: import('./RadioRequest').RadioRequest;
   /** v3：当前子阶段骰子槽（与 BattleScene.phaseDice 同构） */
-  phaseDice?: Array<{ pip: number; used: boolean; type?: 'attack' | 'movement' }>;
+  phaseDice?: ActionDieSlot[];
   /** 谢尔曼是否已完成 destroy_kind_evac 离场移动 */
   shermanEvacuated?: boolean;
   /** 任务 5：德军卡车是否因回合结束事件已驶出地图而判负 */
   truckEscapeDefeat?: boolean;
   /** Pacific: accumulated US casualties. */
   usCasualties?: number;
+  areaProgress?: AreaProgress;
+  areaPlan?: string;
   /** v8：供无可见目标时转向使用的跨回合攻击位置记忆。 */
   attackPositionMemory?: AttackPositionMemory;
 }
@@ -162,7 +174,7 @@ export interface SnapshotParams {
   miscDone: boolean;
   playerStep: SavePlayerStep;
   hatchChangedThisTurn: boolean;
-  phaseDice: Array<{ pip: number; used: boolean; type?: 'attack' | 'movement' }>;
+  phaseDice: ActionDieSlot[];
   attackPositionMemory?: AttackPositionMemory;
 }
 
@@ -225,6 +237,7 @@ function captureUnit(u: Unit): UnitSnapshot {
     mountedOnUnitId: u.mountedOnUnitId,
     mountedDoubleSide: u.mountedDoubleSide,
     smoked: u.smoked,
+    hidden: u.hidden,
     suppressed: u.suppressed,
   };
 }
@@ -271,6 +284,7 @@ function applyUnitSnapshot(live: Unit, s: UnitSnapshot, legacyCrewlessTankFactio
   // undefined, so retaining the live value here leaks damage acquired after a
   // checkpoint (notably when retrying a campaign segment).
   live.smoked = s.smoked ?? false;
+  live.hidden = s.hidden ?? false;
   live.suppressed = s.suppressed ?? false;
   live.fireLevel = s.fireLevel ?? 0;
   live.turretDamaged = s.turretDamaged ?? false;
@@ -338,10 +352,10 @@ function makeSavedUnit(s: UnitSnapshot, idFallback: string, theater: LoadedMissi
  * 将当前战局打包成纯数据。故意不引用任何 Cocos 类型，这样未来做
  * 单元测试或服务器战报回放时可以直接使用同一 JSON 格式。
  */
-export function captureSave(p: SnapshotParams): SaveData {
-  syncArmoredTrains(p.mission);
+export function captureSave(p: SnapshotParams, synchronize = true): SaveData {
+  if (synchronize) syncArmoredTrains(p.mission);
   const sh = p.mission.playerTank ?? p.mission.sherman;
-  syncTankRiders([sh, ...p.mission.allies, ...p.mission.enemies]);
+  if (synchronize) syncTankRiders([sh, ...p.mission.allies, ...p.mission.enemies]);
   const playerTankSnapshot = {
     ...captureUnit(sh),
     damaged: false,
@@ -364,7 +378,7 @@ export function captureSave(p: SnapshotParams): SaveData {
     miscDone: p.miscDone,
     playerStep: p.playerStep,
     hatchChangedThisTurn: p.hatchChangedThisTurn,
-    phaseDice: p.phaseDice.map(s => ({ pip: s.pip, used: s.used, type: s.type })),
+    phaseDice: p.phaseDice.map(s => ({ ...s })),
     attackPositionMemory: cloneAttackPositionMemory(p.attackPositionMemory),
     sherman: playerTankSnapshot,
     playerTank: { ...playerTankSnapshot },
@@ -384,6 +398,10 @@ export function captureSave(p: SnapshotParams): SaveData {
     shermanEvacuated: p.mission.playerTankEvacuated ?? p.mission.shermanEvacuated ?? false,
     truckEscapeDefeat: p.mission.truckEscapeDefeat ?? false,
     usCasualties: p.mission.usCasualties ?? 0,
+    ...(p.mission.data.objective?.type === 'area' ? {
+      areaProgress: copyAreaProgress(p.mission.areaProgress),
+      areaPlan: JSON.stringify(p.mission.data.objective.area),
+    } : {}),
   };
 }
 
@@ -397,7 +415,12 @@ export interface ApplyResult {
   miscDone?: boolean;
   playerStep?: SavePlayerStep;
   hatchChangedThisTurn?: boolean;
-  phaseDice?: Array<{ pip: number; used: boolean; type?: 'attack' | 'movement' }>;
+  adjacentMoveUsedTurn?: number;
+  pairedRefundUsedTurn?: number;
+  retainedAttackRollId?: string;
+  chosenReserve?: ReservedDie;
+  radioRequest?: import('./RadioRequest').RadioRequest;
+  phaseDice?: ActionDieSlot[];
   attackPositionMemory?: AttackPositionMemory;
   reason?: string;
 }
@@ -464,6 +487,9 @@ export function applySave(
     return { ok: false, reason: `任务不匹配 (${save.missionId} vs ${missionId})` };
   }
   const playerTank = mission.playerTank ?? mission.sherman;
+  const plan = mission.data.objective?.type === 'area' ? mission.data.objective.area : undefined;
+  if (save.areaPlan !== JSON.stringify(plan) || (save.areaProgress && (!plan ||
+      save.areaProgress.goals?.length !== plan.optional.length + (plan.second ? 2 : 1)))) return { ok: false, reason: '任务目标已变更' };
   if ((save.trains?.length ?? 0) !== (mission.trains?.length ?? 0)) return { ok: false, reason: '列车编组数量不匹配' };
   for (const saved of save.trains ?? []) {
     const live = mission.trains?.find(t => t.id === saved.id && t.routeId === saved.routeId);
@@ -604,6 +630,7 @@ export function applySave(
     mission.shermanEvacuated = mission.playerTankEvacuated;
     mission.truckEscapeDefeat = save.truckEscapeDefeat ?? false;
     mission.usCasualties = save.usCasualties ?? 0;
+    if (plan) mission.areaProgress = copyAreaProgress(save.areaProgress);
   }
 
   mission.smokeHexes.clear();
@@ -710,6 +737,15 @@ export function applySave(
         miscDone: save.miscDone ?? false,
         playerStep: save.playerStep ?? 'choose',
         hatchChangedThisTurn: save.hatchChangedThisTurn ?? false,
+        adjacentMoveUsedTurn: save.adjacentMoveUsedTurn,
+        pairedRefundUsedTurn: save.pairedRefundUsedTurn,
+        retainedAttackRollId: save.retainedAttackRollId,
+        chosenReserve: save.chosenReserve ? { ...save.chosenReserve } : undefined,
+        radioRequest: save.radioRequest?.turn === save.turn && save.phase !== 'enemy'
+          && ['advance', 'hold', 'support'].includes(save.radioRequest.intent)
+          && Number.isInteger(save.radioRequest.goal?.q) && Number.isInteger(save.radioRequest.goal?.r)
+          && !mission.data.multiRegion && mission.allies.some(u => u.id === save.radioRequest!.recipient)
+          ? { ...save.radioRequest, goal: { ...save.radioRequest.goal } } : undefined,
         phaseDice: save.phaseDice ?? [],
       }
       : {

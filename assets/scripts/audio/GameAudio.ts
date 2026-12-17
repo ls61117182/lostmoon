@@ -44,6 +44,7 @@ export const AudioKeys = {
 
 const clipCache = new Map<string, AudioClip>();
 const loadFailed = new Set<string>();
+const pendingLoads = new Map<string, Array<(c: AudioClip | null) => void>>();
 
 let rootNode: Node | null = null;
 let bgmSource: AudioSource | null = null;
@@ -65,7 +66,7 @@ let sfxPlayId = 0;
 let currentBgmKey: string | null = null;
 let initCalled = false;
 
-function getClip(key: string, cb: (c: AudioClip | null) => void): void {
+function getClip(key: string, cb: (c: AudioClip | null) => void, optional = false): void {
   const hit = clipCache.get(key);
   if (hit) {
     cb(hit);
@@ -75,17 +76,30 @@ function getClip(key: string, cb: (c: AudioClip | null) => void): void {
     cb(null);
     return;
   }
+  if (optional && typeof resources.getInfoWithPath === 'function' && !resources.getInfoWithPath(key, AudioClip)) {
+    loadFailed.add(key);
+    cb(null);
+    return;
+  }
+  const waiters = pendingLoads.get(key);
+  if (waiters) {
+    waiters.push(cb);
+    return;
+  }
+  pendingLoads.set(key, [cb]);
   resources.load(key, AudioClip, (err, clip) => {
+    const callbacks = pendingLoads.get(key) ?? [];
+    pendingLoads.delete(key);
     if (err || !clip) {
       if (!loadFailed.has(key)) {
-        console.warn('[GameAudio] load failed:', key, err);
+        if (!optional) console.warn('[GameAudio] load failed:', key, err);
         loadFailed.add(key);
       }
-      cb(null);
+      for (const fn of callbacks) fn(null);
       return;
     }
     clipCache.set(key, clip);
-    cb(clip);
+    for (const fn of callbacks) fn(clip);
   });
 }
 
@@ -150,6 +164,7 @@ function refreshVolumes(): void {
 
 function preloadKeys(keys: readonly string[]): void {
   for (const k of keys) {
+    if (k === AudioKeys.bgmBattle) continue;
     getClip(k, () => { /* warm cache */ });
   }
 }
@@ -170,11 +185,11 @@ export function onMenuVolumesChanged(): void {
   refreshVolumes();
 }
 
-export function playBgm(key: string): void {
+export function playBgm(key: string, optional = false): void {
   ensureRoot();
   if (!bgmSource) return;
-  refreshVolumes();
   const s = MenuProgress.load();
+  bgmSource.volume = s.bgmVolume / 100;
   if (s.bgmVolume <= 0) {
     bgmSource.stop();
     currentBgmKey = null;
@@ -187,7 +202,7 @@ export function playBgm(key: string): void {
     bgmSource.stop();
     bgmSource.clip = clip;
     bgmSource.play();
-  });
+  }, optional);
 }
 
 export function playBgmMenu(): void {
@@ -195,7 +210,7 @@ export function playBgmMenu(): void {
 }
 
 export function playBgmBattle(): void {
-  playBgm(AudioKeys.bgmBattle);
+  playBgm(AudioKeys.bgmBattle, true);
 }
 
 export function stopBgm(): void {
@@ -216,11 +231,10 @@ export function playSfxKey(key: string, volumeMul = 1, volumeCap = 1): void {
   const myId = sfxPlayId;
   getClip(key, (clip) => {
     if (myId !== sfxPlayId || !clip || sfxPool.length === 0) return;
-    refreshVolumes();
     const src = sfxPool[sfxIdx++ % sfxPool.length];
     src.stop();
     src.clip = clip;
-    const sfx = s.sfxVolume / 100;
+    const sfx = MenuProgress.load().sfxVolume / 100;
     src.volume = Math.min(volumeCap, sfx * volumeMul);
     src.play();
   });

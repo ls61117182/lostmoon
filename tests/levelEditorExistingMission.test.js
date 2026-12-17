@@ -137,6 +137,7 @@ function uiContext() {
     editingExistingMission: { id: 'mission_01', missionPath: 'missions/mission_01', revision: 'before' },
     editingPackageId: null, existingMissionSaving: false, panel: { isValid: true },
     currentLabel: {}, saveButtonLabel: {}, existingDeleteButton: { redraw() {} }, BTN_LEVEL_LOCKED: 0, MODAL_CLOSE_BG: 1,
+    seedText: '', ...require('./helpers/BattleSceneMethods.cjs').loadProjectTs('../../assets/scripts/core/EditorChallenge.ts'),
     draftName: 'Edited', t: key => key, statusLabel: {}, draftBaseMission: { _comment: 'retain', id: 'mission_01' },
     captureMissionFields() {}, cloneJson: v => JSON.parse(JSON.stringify(v)),
     removeRailwayHedgeConflicts: hedgeRules.removeRailwayHedgeConflicts, redrawAllCells() {},
@@ -149,6 +150,43 @@ function uiContext() {
     CustomMissionStore: { save() { throw new Error('must not save custom package'); } },
   });
 }
+test('area guide opens a separate unsaved draft for bundled and custom sources, retaining the original map', () => {
+  let callback;
+  function visit(n) {
+    if (ts.isCallExpression(n) && n.expression.getText(ast) === 'addPlainBtn'
+        && n.arguments[0]?.getText(ast).includes('创建组合任务副本')) callback = n.arguments[6];
+    ts.forEachChild(n, visit);
+  }
+  visit(ast);
+  assert.ok(callback);
+  const open = compile(`(${callback.getText(ast)})();`);
+  for (const custom of [true, false]) {
+    const ctx = uiContext();
+    if (custom) Object.assign(ctx, {editingPackageId:'old',editingExistingMission:null});
+    const original = {type:'destroy_kind_evac',evacAt:{col:7,row:2},evacExitDir:0};
+    Object.assign(ctx, {draftObjective:original,areaGuideOpen:true,areaSlot:-1,plan:undefined,copy:true,
+      selectedCol:0,selectedRow:0,selectedOffset:()=>({col:0,row:0}),newAreaGoal:at=>({at}),refreshCurrentLabel(){}});
+    ctx.draftBaseMission.id='random_original';
+    ctx.draftBaseMission.eventTableId='original_events';
+    const tiles=ctx.draftTiles;
+    ctx.existingMissionSaving=true;
+    vm.runInContext(open,ctx);
+    assert.equal(ctx.draftObjective,original);
+    ctx.existingMissionSaving=false;
+    vm.runInContext(open,ctx);
+    assert.equal(ctx.editingPackageId,null);
+    assert.equal(ctx.editingExistingMission,null);
+    assert.equal(ctx.draftTiles,tiles);
+    assert.equal(ctx.areaSlot,0);
+    assert.equal(ctx.areaGuideOpen,false);
+    assert.equal(original.type,'destroy_kind_evac');
+    vm.runInContext(compile(`const buildDraftMission = ${initializer('buildDraftMission').getText(ast)};
+      globalThis.copyData=buildDraftMission('new_id',null,'New');`),ctx);
+    assert.equal(ctx.copyData.objective.type,'area');
+    assert.equal(ctx.copyData.id,'new_id');
+    assert.equal(ctx.copyData.eventTableId,'new_id');
+  }
+});
 test('real UI save routes to the original resource file, retains ID, blocks duplicates and updates revision', async () => {
   const ctx = uiContext();
   let sent, release;

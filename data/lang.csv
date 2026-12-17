@@ -105,6 +105,38 @@ status.row.mobility,机动,Mobility
 status.row.radio,无线电,Radio
 status.row.fireLevel,着火程度,Fire level
 status.row.crewTitle,乘员,Crew
+crewBook.title,车组档案,Crew files
+crewBook.open,车组档案  ›,Crew files  ›
+crewBook.list,个人档案,Profiles
+crewBook.review,战役名册,Campaign roster
+crewBook.start,出发名单,Starting crew
+crewBook.startLate,第 {n} 关建档,Recorded from stage {n}
+crewBook.now,当前在队,On duty
+crewBook.final,最终在队,Final crew
+crewBook.changes,晋升与人员经历,Promotions and service
+crewBook.unchanged,暂无人员变动,No changes to the crew
+crewBook.stage,第 {n} 关,Stage {n}
+crewBook.turn,第 {n} 回合,Turn {n}
+crewBook.joined,第 {n} 关加入,Joined in stage {n}
+crewBook.since,第 {n} 关起记录,Tracked from stage {n}
+crewBook.count,参战 {n} 次,{n} stages served
+crewBook.events,个人经历,Service record
+crewBook.first,首次随队出发,First deployment
+crewBook.completed,随车组完成任务,Completed the mission with the crew
+crewBook.lost,阵亡,Killed in action
+crewBook.returned,应急医疗包救回,Returned with the medical kit
+crewBook.left,离队,Left the crew
+crewBook.shield,车长防弹护盾挡下致命一击,Saved by the commander shield
+crewBook.unchangedStage,上关无人阵亡,No losses last stage
+crewBook.priorLoss,此前阵亡,Previously lost
+crewBook.lastLoss,上关阵亡 · {name},Lost last stage · {name}
+crewBook.last,上关阵亡 {n} 人,{n} lost last stage
+crewBook.rejoined,{name} 已归队,{name} returned
+crewBook.team,本关出战 {n} 人,{n} crew on duty
+crewBook.teamLead,车组档案 · 本关变化  ›,Crew files · Stage changes  ›
+crewBook.restored,归队,Returned
+crewBook.active,在队,On duty
+crewBook.none,无人,No one
 status.crew.1,① 车长,① COM
 status.crew.2,② 炮手,② GUN
 status.crew.3,③ 装填手,③ LDR
@@ -145,10 +177,23 @@ dice.tray.attack,攻击阶段骰子（点骰子选择动作）,Attack Phase Dice
 dice.tray.misc,杂项阶段骰子（点骰子选择动作）,Misc Phase Dice (tap a die to act)
 dice.slot.used,已用,Used
 die.hint.turn,转向,Turn
+die.hint.adjacent,{action}·连,{action} +
+die.hint.refund,{action}·返,{action} ↩
+die.hint.returned,返·{action},↩ {action}
+die.hint.carried,留·{action},+ {action}
+reserve.open,储备骰子,Reserve a die
+reserve.hint,选一颗本回合新投的未用骰，按原类别和点数带到下回合。,Keep one unused new die for next turn with its type and value.
+reserve.pick,请选择要保留的骰子,Select a die to keep
+reserve.none,没有可储备的骰子,No eligible dice
+reserve.preview,下回合带入{name}骰 {n} 点 · 不能连续储备,Next turn · {name} {n} · Cannot carry again
+reserve.cancel,返回战斗,Back to battle
+reserve.confirm,储备并结束阶段,Keep and end phase
 die.hint.drive,前进,Advance
 die.hint.reverse,后退,Reverse
 die.hint.start,启动,Start
 floater.hatchLocked,本回合舱盖已锁定,Hatch locked this turn
+floater.hatchAlreadyChanged,本回合已切换过舱盖,Hatch was already changed this turn
+floater.dieAlreadyUsed,这颗骰子已经用过,This die has already been used
 floater.hatchCommanderDead,车长已阵亡，操作无效,Commander is dead; action invalid
 floater.hatchAlreadyClosed,舱盖已经关闭,Hatch is already closed
 floater.hatchClosedByDice,舱盖已关闭,Hatch closed
@@ -168,6 +213,7 @@ die.hint.none,—,—
 action.turnCW,↻ 60°,↻ 60°
 action.turnCCW,↺ 60°,↺ 60°
 action.advance,▲ 前进,▲ Advance
+action.adjacentAdvance,调度前进 {a}＋{b},Advance {a}+{b}
 action.reverse,▼ 后退,▼ Reverse
 action.reload,装填主炮,Reload Gun
 action.reloadAP,装填AP,Load AP
@@ -195,6 +241,9 @@ action.fireMGCoDriver,机枪扫射,Fire MG
 floater.noFacing,未定朝向,No Facing
 floater.blockedTerrain,地形阻挡,Blocked Terrain
 floater.enemyBlock,敌方占据,Enemy Blocks
+floater.friendlyBlock,友军挡住了去路,A friendly unit blocks the way
+floater.occupied,目标格被占据,Destination occupied
+floater.moveUnavailable,无法驶入该格,Cannot enter that hex
 floater.crushed,碾压,Overrun
 floater.ambush,伏击,Ambush
 floater.smoke,烟雾,Smoke
@@ -202,8 +251,8 @@ floater.repair,修复,Repair
 floater.repairAndFire,修复并灭火,Repair/Fire
 floater.noRepair,无需修复,Nothing to Repair
 floater.noFire,无起火,No Fire
-floater.alreadyLoaded,主炮已装填，无需再次装填,Main gun already loaded
-floater.noHvapAmmo,硬芯穿甲弹HVAP已用尽,No HVAP rounds remaining
+floater.alreadyLoaded,该弹种已装满,Already loaded
+floater.noHvapAmmo,HVAP 已用尽,No HVAP left
 floater.alreadySmoked,已处于烟雾中,Already in smoke
 floater.alreadyConcealed,已处于隐蔽中,Already concealed
 floater.notImplemented,暂未实装,Not Yet Implemented
@@ -227,7 +276,8 @@ floater.fireCheck,着火检定,Fire Check
 floater.mgMiss,机枪未命中,MG Miss
 floater.mgHit,步兵击毙,Infantry Down
 floater.mgDice,机枪 1d6={sum},MG 1d6={sum}
-floater.roleUnavailable,{role}已阵亡，无法操作,{role} KIA: cannot act
+floater.roleUnavailable,{role}已阵亡,{role} KIA
+floater.roleUnassigned,缺少{role},No {role}
 action.concealPair,隐蔽（+同点骰）,Go Concealed (+pair)
 action.doublesDriverAdvance,前进（+同点骰）,Driver Advance (+pair)
 action.doublesCoDriverTurnCW,↻ 60°,↻ 60°
@@ -255,7 +305,27 @@ attack.reason.gunVsInfantry,主炮不瞄步兵，请改用机枪,Main gun ignore
 attack.reason.camouflageNet,目标被远距伪装网完全遮蔽,Camouflage net prevents targeting at this range
 attack.reason.precisionInvalidTarget,步兵不能成为精确射击目标，HE也不能精确射击反坦克炮,Infantry cannot be precision-fire targets; HE also cannot precision-fire at anti-tank guns
 attack.reason.unknown,无法攻击,Cannot Attack
+attack.reason.noVisibleTarget,该格没有可见目标,No visible target in that hex
+attack.reason.smokeCannotHitUnit,烟幕弹只能用于部署烟雾,Smoke shells only deploy smoke
 attack.preview.destroyBuilding,破坏,Demolish
+attack.preview.title,射击概率详情,Shot probability
+attack.preview.cost,消耗 {n} 颗行动骰,Costs {n} action dice
+attack.preview.loadedShell,当前装填,Loaded ammunition
+attack.preview.hit,命中,Hit
+attack.preview.slit,命中射击孔,Hit the firing slit
+attack.preview.hullMG,航向机枪命中,Hull MG hit
+attack.preview.coaxialMG,同轴机枪命中,Coaxial MG hit
+attack.preview.anyMGHit,至少一挺机枪命中,At least one MG hits
+attack.preview.destroy,击毁,Destroy
+attack.preview.suppressOrDestroy,压制或击毁,Suppress or destroy
+attack.preview.fireOrDestroy,起火或击毁,Ignite or destroy
+attack.preview.fireOnHit,命中后起火或击毁,Ignite or destroy on hit
+attack.preview.destroyOnHit,命中后击毁,Destroy on hit
+attack.preview.immobilizeOnHit,命中后瘫痪或更严重,Immobilize or worse on hit
+attack.preview.burningTarget,目标已起火,Target already burning
+attack.preview.repeatFire,再次起火即击毁,Repeat fire destroys it
+attack.preview.penetrate,击穿,Penetrate
+attack.preview.penetrateOnHit,命中后击穿,Penetrate on hit
 preview.impossible,≥{n}\n几乎不可能,≥{n}\nImpossible
 dice.panel.hitNeed,命中需 ≥{n},Hit ≥{n}
 dice.panel.mgHitNeed,命中需 ≥{n},MG Burst · Hit ≥{n}
@@ -298,6 +368,8 @@ dice.rule.hitNeedTitle,命中所需点数,Hit Target Number
 dice.rule.penNeedTitle,击穿所需点数,Penetration Target Number
 dice.rule.total,总计,Total
 dice.rule.distance,距离,Distance
+dice.rule.weather,天气,Weather
+dice.rule.unitRank,单位等级,Unit Rank
 dice.rule.targetSize,体积命中难度,Hit Difficulty
 dice.rule.hedges,树篱,Hedgerow
 dice.rule.building,建筑,Building
@@ -506,7 +578,7 @@ chapter.empty.body,本章节任务正在准备中，后续新增关卡会自动�
 menu.selectMission,选 择 任 务,Select Mission
 menu.locked,未解锁,Locked
 menu.notReady,关卡未开放,Level Not Ready
-menu.version,v0.1.0 · build {b},v0.1.0 · build {b}
+menu.version,v{v} · build {b},v{v} · build {b}
 menu.settings.title,设置,Settings
 menu.settings.bgmVolume,背景音乐,Music
 menu.settings.sfxVolume,音效,Sound FX
@@ -704,6 +776,56 @@ battleLog.combat.damage,[战斗] {actor} 2d6={d1}+{d2}={roll}，需要 {need} ->
 battleLog.combat.overpenetration,[战斗] 穿甲结果超过所需点数 6 点以上 -> 过穿；{suppressedEffects}无效,[Combat] Penetration roll exceeds the target number by more than 6 -> overpenetration; {suppressedEffects} negated
 battleLog.unknown,未知,unknown
 battle.settings.title,战斗设置,Battle Settings
+battle.settings.aiSpeed,AI 动画,AI animation
+report.title,回合战报,Turn report
+report.open,查看回合战报  ›,View turn report  ›
+report.turn,第 {n} 回合,Turn {n}
+report.previous,‹ 上一回合,‹ Prev turn
+report.next,下一回合 ›,Next turn ›
+report.more,另有 {n} 项,+{n} more
+report.quiet,本回合暂无重要变化,No key changes this turn
+report.empty,本回合没有此类记录,No matching events this turn
+report.all,全部,All
+report.mission,任务,Objectives
+report.crew,车组,Crew
+report.status,车况,Condition
+report.upgrade,强化,Upgrades
+report.player,主角战果,Your kills
+report.ally,友军战果,Allied kills
+report.source.player,玩家行动,Player action
+report.source.enemy,敌方行动,Enemy action
+report.source.ally,友军行动,Allied action
+report.source.fireCheck,着火检定,Fire check
+report.source.event,回合事件,Turn event
+report.source.objective,任务进度更新,Objective update
+report.done,已完成,Complete
+report.active,进行中,Active
+report.locked,未解锁,Locked
+report.lost,{role} 阵亡,{role} lost
+report.back,{role} 归队,{role} returned
+report.shield,车长防弹护盾已生效，本关次数用尽,Commander shield used up for this stage
+report.transmission,强化传动机构已抵消瘫痪，本关次数用尽,Reinforced transmission protection used up for this stage
+report.reserve,HVAP 库存变为 {n},HVAP reserve now {n}
+report.carry,弹药搬运优化保留了 {n} 点攻击骰,Attack die {n} carried over
+report.use,已加入上回合保留的 {n} 点攻击骰,Retained attack die {n} added
+report.gain,获得强化 · {name},Upgrade gained · {name}
+report.adjacentMove,灵活调度 · 移动骰 {n}＋{next} 前进一格,Flexible Dispatch · Advanced with {n}+{next}
+report.pairedRefund,默契车组 · 返还{name}骰 {n},Crew Synergy · Returned {name} {n}
+report.refundSpent,默契车组 · 单用返还的{name}骰 {n},Crew Synergy · Reused {name} {n}
+report.reserveChosen,有备无患 · 留下{name}骰 {n} 点供下回合使用,Prepared · Saved {name} {n} for next turn
+report.reserveIn,有备无患 · 带入{name}骰 {n} 点,Prepared · Brought in {name} {n}
+report.reserveSpent,有备无患 · 已使用带入的{name}骰 {n} 点,Prepared · Spent saved {name} {n}
+battleLog.reserveExpired,[阶段小结] 有备无患带入的{name}骰 {n} 点未使用，已失效,[Phase] Prepared · Saved {name} {n} expired unused
+battleLog.pairedRefund,[默契车组] 返还搭档骰 {n}，本阶段只能单用,[Crew Synergy] Partner {n} returned for single use this phase
+battleLog.refundSpent,[阶段小结] 默契车组返还的 {n} 点骰已单用,[Phase] Crew Synergy · Reused returned die {n}
+battleLog.refundExpired,[阶段小结] 默契车组返还的 {n} 点骰未使用，已失效,[Phase] Crew Synergy · Returned die {n} expired unused
+battleLog.adjacentAdvance,"[灵活调度] 移动骰 {a}＋{b} 前进至 ({q},{r})","[Flexible Dispatch] {a}+{b} advanced to ({q},{r})"
+battleLog.adjacentExit,[灵活调度] 移动骰 {a}＋{b} 撤离离场,[Flexible Dispatch] {a}+{b} evacuated
+battleLog.adjacentSummary,[阶段小结] 灵活调度本回合前进一格，本关累计使用 {n} 次,[Phase] Flexible Dispatch advanced one hex · {n} uses this stage
+report.kill,击毁 {unit},{unit} destroyed
+report.locate,定位,Locate
+battle.settings.normal,原速,Normal
+battle.settings.fast,快速 ×2,Fast ×2
 battle.settings.exit,退出关卡,Exit Level
 battle.turnEndList.title,回合事件配置（本关）,Round event configuration (this mission)
 battle.turnEndList.empty,本关未配置回合随机事件表。,This mission has no random round event table.
@@ -837,6 +959,8 @@ campaign.peleliu.title,贝里琉,Peleliu
 campaign.randomIsland.title,随机岛屿,Random Island
 campaign.randomSnow.title,随机雪地,Random Snow
 campaign.randomEurope.title,随机欧洲,Random Europe
+campaign.junction.title,岔路口 · 双出口试验,Crossroads · Route Trial
+campaign.normandy.title,穿越诺曼底,Across Normandy
 battleLog.campaign.advance,推进至下一阶段：{name},Advancing to next operation: {name}
 campaignUpgrade.selectTitle,选择战役强化,Choose Campaign Upgrade
 campaignUpgrade.selectSubtitle,选择 1 项强化，效果将在本战役持续生效,Choose 1 upgrade for the rest of this campaign
@@ -863,6 +987,17 @@ campaignUpgrade.hvap.description,每小关可装填2枚硬芯穿甲弹HVAP，比
 campaignUpgrade.wideTracks.name,宽履带,Wide Tracks
 campaignUpgrade.wideTracks.description,位于泥地或海滩时，攻击、移动、杂项阶段骰子数量各 +1,"While in mud or on a beach, attack, movement, and misc dice each +1."
 campaignUpgrade.improvedTransmission.name,改进变速箱,Improved Transmission
+campaignUpgrade.adjacentMove.name,灵活调度,Flexible Dispatch
+campaignUpgrade.adjacentMove.description,每回合一次，驾驶员可用两颗点数相差 1 的移动骰前进一格。任一颗能单独前进时不显示此组合。,"Once per turn, the driver can spend two consecutive movement dice to advance one hex. Neither die may already allow Advance."
+campaignUpgrade.pairedRefund.name,默契车组,Crew Synergy
+campaignUpgrade.chosenReserve.name,有备无患,Prepared
+campaignUpgrade.chosenReserve.description,混合阶段结束时，可将一颗新投的未用攻击骰或移动骰留到下回合。同一颗不能再留。,Keep one unused new attack or movement die for next turn. The same die cannot be saved again.
+campaignUpgrade.pairedRefund.description,每回合首次用同类同点对子行动，返还搭档骰。仅限本阶段单用，不能配对或储备。,Your first same-type pair each turn returns the partner die. Use it alone this phase. No pairing or carryover.
+trial.label,新战役试验 · 单选,New campaign · Pick one
+trial.off,关闭 · 原有 19 项,Off · Original 19
+trial.assigned,首关指定,Assign at stage 1
+trial.pool,加入随机三选一,Include in random draw
+trial.fixed,指定试验 · 确认后获得{name}，本战役持续生效,Trial · Confirm to gain {name} for this campaign
 campaignUpgrade.improvedTransmission.description,后退行动骰增加“前进”功能，前进行动骰增加“后退”功能,"Reverse action dice gain Advance, and Advance action dice gain Reverse."
 campaignUpgrade.smokeLauncher.name,烟幕发射器,Smoke Launcher
 campaignUpgrade.smokeLauncher.description,杂项阶段的2、4点增加“烟雾弹”功能,Misc dice showing 2 or 4 also gain the Smoke action.
@@ -890,7 +1025,7 @@ battleLog.combat.heResult,{actor} HE：命中 {hitRoll}/{hitNeed}；效果 {effe
 battleLog.combat.suppressionSkip,{target} 受压制，本回合所有行动跳过,{target} is suppressed and forfeits every action this turn
 action.reloadSmoke,装填SMK,Load SMK
 status.val.smoke,炮射烟雾弹,Smoke Shell
-floater.noSmokeAmmo,炮射烟雾弹已耗尽,No smoke shells remaining
+floater.noSmokeAmmo,烟幕弹已耗尽,No smoke shells
 ammo.tooltip.smoke.title,炮射烟雾弹,Smoke Shell
 ammo.tooltip.smoke.description,默认备弹7发。向射界内目标格发射，不造成伤害；烟雾效果与投掷烟雾弹相同。,7 rounds by default. Fire at a hex in the firing arc without damage. Same effect as thrown smoke grenades.
 battleLog.attack.smoke,向（{q}，{r}）发射炮射烟雾弹,"Fired smoke shell at ({q}, {r})"
@@ -933,6 +1068,26 @@ menu.operations.emptyHint,进入关卡编辑器创建并保存地图，之后即
 menu.operations.editor,关卡编辑器,Level editor
 menu.operations.saveHint,选择只更新预览；点击出击按钮后才开始新游戏。关卡与战役分别保存。,Selection updates the preview. Deploy to start a new game. Missions and campaigns have separate saves.
 menu.operations.testsHint,开发与测试工具,Development and testing tools
+playtest.title,试玩记录,Playtest records
+playtest.toolHint,查看本机的单人试玩记录和输入顺序,Inspect local single-player runs and inputs
+playtest.filterHint,筛选构建、试验、战役、种子或操作,Build / experiment / campaign / seed / action
+playtest.experiment,试验标签,Experiment
+playtest.apply,设置试验,Set experiment
+playtest.applied,之后新建的尝试使用试验标签「{name}」,New attempts will use the label {name}
+playtest.loading,正在读取本地归档…,Reading local archive…
+playtest.incomplete,本地存储异常，当前列表和导出可能不完整。请先备份可用记录。,Storage error. Records may be incomplete. Back up available attempts.
+playtest.batch,批量导出（{n}）,Export batch ({n})
+playtest.localHint,批量导出包括全部筛选结果。用 tools/PlaytestAnalysis.html 打开 JSON 查看平衡分析。,Export all matching attempts. Open the JSON in tools/PlaytestAnalysis.html for analysis.
+playtest.empty,没有匹配的试玩记录。,No matching playtest records.
+playtest.storageUnavailable,本地记录存储不可用。,Local recording storage is unavailable.
+playtest.search,筛选,Filter
+playtest.summary,版本 {version} / {build} · 地图种子 {map} · 开局随机状态 {rng} · {start} → {end},Version {version} / {build} · Map seed {map} · Initial RNG {rng} · {start} → {end}
+playtest.timing,操作 {player}s · 演出 {presentation}s · AI {ai}s · 暂停与回看 {paused}s,Player {player}s · Presentation {presentation}s · AI {ai}s · Paused or review {paused}s
+playtest.noEvents,本次试玩未记录到玩家输入。,No inputs recorded for this attempt.
+playtest.omitted,另有 {n} 条未保留,{n} further events omitted
+playtest.export,导出 JSON,Export JSON
+playtest.exported,已发起 JSON 下载。,JSON download started.
+playtest.exportConsole,JSON 已输出到调试控制台。,JSON printed to the debug console.
 menu.operations.elevation,高地边坡视觉检查,Elevation visual check
 menu.operations.elevationHint,雨天地面与正常缩放：对比草坡、岩石陡坡和连续高地。,"Compare grassy slopes, rocky cliffs and a continuous plateau at normal zoom in rain."
 menu.operations.tankDebug,坦克图片调试,Tank art debugger
@@ -958,6 +1113,12 @@ menu.operations.saveSummary,{name} · 第 {turn} 回合,{name} · Turn {turn}
 menu.operations.overwriteHint,继续当前进度，或选择新游戏。开始新局将覆盖此类存档。,Continue your progress or choose a new game. Starting a new run replaces this save.
 menu.operations.newGame,新游戏,New game
 menu.operations.saveUnavailable,存档对应的关卡已不存在。请返回并选择新游戏。,The mission used by this save is unavailable. Return and choose a new game.
+menu.operations.legacyRestartTitle,旧规则存档,Legacy rules save
+menu.operations.legacyRestartHint,原档已备份。确认后将以硬核规则从同一关开局，本局进度会重新开始。,The original save is backed up. Restart the same mission under Hardcore rules from the beginning.
+menu.operations.legacyRestartCancel,取消,Cancel
+menu.operations.legacyRestartConfirm,以硬核重开,Restart in Hardcore
+menu.operations.legacyRestartFailed,无法准备旧档重开。请关闭提示后重试。,Could not prepare the legacy save for restart. Close this message and try again.
+battle.load.legacyRules,请回主菜单继续该旧档并确认以硬核规则重开。,Return to the main menu and choose Continue to restart this legacy save in Hardcore.
 menu.operations.destroyAll,消灭战场上的全部敌军，包括后续增援。,"Eliminate all enemy forces, including reinforcements."
 menu.operations.destroyTargets,消灭所有目标单位：{targets}。,Eliminate all target units: {targets}.
 menu.operations.evacuate,从指定撤离位置沿指定方向驶出战场。,Leave the battlefield from the designated evacuation point and direction.

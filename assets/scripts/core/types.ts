@@ -681,6 +681,7 @@ export function restoreFullTankCrew(u: Unit): void {
 
 // ---------- 任务 ----------
 export type ObjectiveType =
+  | 'area'
   | 'destroy_train' | 'destroy_train_carriage'
   | 'destroy_all_enemies'   // 击毁所有当前存活敌军单位（含增援）
   | 'destroy_kind'          // 摧毁某种单位
@@ -688,8 +689,44 @@ export type ObjectiveType =
   | 'exit_from_edge'        // 从某方向移出地图
   | 'destroy_truck';        // 旧格式兼容：摧毁卡车后撤离；缺省撤离点为 {7,2}、方向 0
 
+export interface AreaGoal {
+  kind: 'reach' | 'capture' | 'hold' | 'protect' | 'escort' | 'survive' | 'loss_limit' | 'finish_by'
+    | 'destroy_unit' | 'destroy_kind' | 'destroy_all_enemies' | 'destroy_train' | 'destroy_train_carriage' | 'evac';
+  /** Initial placement index, independent of runtime array order. */
+  unitIndex?: number;
+  unitKind?: UnitKind;
+  count?: number;
+  trainId?: string;
+  carriageId?: string;
+  exitDir?: Direction;
+  at: Offset;
+  radius: number;
+  /** Inclusive absolute turn. Omitted for an open-ended objective. */
+  deadline?: number;
+  /** Required duration, counted from activation rather than from battle start. */
+  rounds: number;
+  allowAllies: boolean;
+}
+
+export interface AreaBonus extends AreaGoal {
+  stars: number;
+  /** Absent for an ordinary objective. One optional slot may open on a later player turn. */
+  offerTurn?: number;
+}
+
+export interface AreaPlan {
+  main: AreaGoal;
+  second?: AreaGoal;
+  mode?: 'all' | 'any' | 'then';
+  optional: AreaBonus[];
+  settlement: 'immediate' | 'choice';
+  /** Index in the mission's original ally placements. */
+  protectAlly?: number;
+}
+
 export interface MissionObjective {
   type: ObjectiveType;
+  area?: AreaPlan;
   trainId?: string;
   carriageId?: string;
   /** Optional cumulative destroyed-unit requirement, rather than all units of a kind. */
@@ -801,6 +838,7 @@ export interface UnitPlacement {
 export type GermanTankCamouflage = 'grey' | 'late_war';
 
 export interface MissionData {
+  fixedSeed?: number;
   trainRoutes?: TrainRouteDefinition[];
   trains?: ArmoredTrainDefinition[];
   id: string;

@@ -1,0 +1,94 @@
+TAP version 13
+# Subtest: PNG coordinates round-trip under rotation, nonuniform scale and offsets
+ok 1 - PNG coordinates round-trip under rotation, nonuniform scale and offsets
+  ---
+  duration_ms: 0.885
+  type: 'test'
+  ...
+# Subtest: coaxial port follows turret; hull port stays fixed while turret turns, for player and AI
+ok 2 - coaxial port follows turret; hull port stays fixed while turret turns, for player and AI
+  ---
+  duration_ms: 2.3844
+  type: 'test'
+  ...
+# Subtest: fixed-gun ports use full-sprite scale, aspect ratio, body angle and offsets
+ok 3 - fixed-gun ports use full-sprite scale, aspect ratio, body angle and offsets
+  ---
+  duration_ms: 0.2485
+  type: 'test'
+  ...
+# Subtest: uncalibrated port returns null so legacy defaults remain available
+ok 4 - uncalibrated port returns null so legacy defaults remain available
+  ---
+  duration_ms: 129.0868
+  type: 'test'
+  ...
+# Subtest: burst starts exactly at calibrated port and aims from that port at the target
+ok 5 - burst starts exactly at calibrated port and aims from that port at the target
+  ---
+  duration_ms: 119.0664
+  type: 'test'
+  ...
+# Subtest: hull-only and coaxial-only fire each use one port; combined fire uses both
+ok 6 - hull-only and coaxial-only fire each use one port; combined fire uses both
+  ---
+  duration_ms: 108.4799
+  type: 'test'
+  ...
+# Subtest: click positioning writes fractional source coordinates to the selected weapon only
+ok 7 - click positioning writes fractional source coordinates to the selected weapon only
+  ---
+  duration_ms: 37.8047
+  type: 'test'
+  ...
+# Subtest: sherman: all installed PNGs are the approved pixels, rotated to runtime facing
+ok 8 - sherman: all installed PNGs are the approved pixels, rotated to runtime facing
+  ---
+  duration_ms: 20.0288
+  type: 'test'
+  ...
+# Subtest: sherman: exposed ring, wreck footprint and mounted turret agree
+ok 9 - sherman: exposed ring, wreck footprint and mounted turret agree
+  ---
+  duration_ms: 7.8686
+  type: 'test'
+  ...
+# Subtest: sherman76: all installed PNGs are the approved pixels, rotated to runtime facing
+ok 10 - sherman76: all installed PNGs are the approved pixels, rotated to runtime facing
+  ---
+  duration_ms: 15.5602
+  type: 'test'
+  ...
+# Subtest: sherman76: exposed ring, wreck footprint and mounted turret agree
+ok 11 - sherman76: exposed ring, wreck footprint and mounted turret agree
+  ---
+  duration_ms: 7.4484
+  type: 'test'
+  ...
+# Subtest: sherman_jumbo: all installed PNGs are the approved pixels, rotated to runtime facing
+ok 12 - sherman_jumbo: all installed PNGs are the approved pixels, rotated to runtime facing
+  ---
+  duration_ms: 15.6168
+  type: 'test'
+  ...
+# Subtest: sherman_jumbo: exposed ring, wreck footprint and mounted turret agree
+ok 13 - sherman_jumbo: exposed ring, wreck footprint and mounted turret agree
+  ---
+  duration_ms: 6.166
+  type: 'test'
+  ...
+# Subtest: Sherman family living hull and wreck use identical runtime size in every facing
+ok 14 - Sherman family living hull and wreck use identical runtime size in every facing
+  ---
+  duration_ms: 0.8753
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1042.8308

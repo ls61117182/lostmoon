@@ -2,14 +2,17 @@ import { findTwoHexRoute } from '../core/TwoHexPath';
 import { isTwoHexUnit, planUnitMove, selectedUnitHitHex, unitAtHex, unitCenterHex, unitHitView, unitMoveEntry, unitOccupiedHexes, unitOccupiesHex, unitRearHex, unitTurretHex } from '../core/UnitFootprint';
 import { positionAttackContext, selectTwoHexMachineGun } from '../core/Combat';
 import { createTankCrew, crewRoleAlive, effectiveTankCrew } from "../core/types";
-import { BUILD_FEATURES } from '../core/BuildProfile';
+import { BUILD_FEATURES, profileStorageKey } from '../core/BuildProfile';
+import { PlaytestRecorder, playtestMapSeed } from '../core/PlaytestRecord';
+import { observeUpgradeAttack, observeUpgradeConcealment, observeUpgradeEvent, observeUpgradePool, observeUpgradeVision } from '../core/CampaignUpgradeEvidence';
+import { seedSavedVisuals } from '../core/SavedVisualRandom';
+import type { PlaytestStart } from '../core/PlaytestRecord';
 import { fortificationArtTransform, FORTIFICATION_ART_MASKS } from '../core/FortificationArt';
 import { railwayArtTransform, railwayHasCrossing, railwaySurfaceClearance, RAILWAY_ART_MASKS } from '../core/Railway';
 import { trenchInfantryOffsets } from '../core/Fortification';
 import { TerrainGroundRenderer } from './TerrainGroundRenderer';
 import { projectRoundedDie, restingRoundedDie, type DicePoint, type RoundedDiceProjection } from './DiceRollGeometry';
 import { ElevationRenderer, addElevationPreview } from './ElevationRenderer';
-import { tileHeight, isCliffEdge } from '../core/Elevation';
 import { PlayerVisionCache } from '../core/PlayerVisionCache';
 import { battleCrewStatus, cloneBattleStatistics, recordBattleAttack, recordBattleKill } from '../core/BattleStatistics';
 import { BattleOutcomePanel } from './BattleOutcomePanel';
@@ -29,6 +32,117 @@ import { ObjectShadowRenderer } from './ObjectShadowRenderer';
 import type { TerrainMaterialBundle } from './TerrainGroundRaster';
 import { europeanCountryRoadDistance, europeanCountryRoadHalfWidth } from './TerrainGroundRaster';
 import { ruralBuildingLayout, ruralVillageProps, RuralBuilding, RuralProp } from '../core/RuralBuildings';
+import type {
+  EnemyTopKind,
+  DestroyedTopKind,
+  SplitTankSpriteAssets,
+  EngineVibrationVisual,
+  TankExhaustEmitterState,
+  FireCheckPreparedStep,
+  MoveAnim,
+  DestroyedTurretLaunchCause,
+  DestroyedTurretVisual,
+  TankTrackMove,
+  TankTrackTurn,
+  TurretAimAnim,
+  HardcoreATGunTarget,
+  CampaignPanAnim,
+  CampaignUpgradeCardRefs,
+  DirectionLerp,
+  Phase,
+  PlayerStep,
+  DieSlot,
+  DieVisual,
+  DiceStage,
+  DiceRuleKind,
+  HighExplosiveCollateralResult,
+  DiceShow,
+  CombatLogParams,
+  CombatLogI18nEntry,
+  CombatLogEntry,
+  CombatLogUnitTone,
+  CombatLogReplay,
+} from './BattleSceneTypes';
+import {
+  drawAirstripOverlayVector,
+  drawBareWinterBranchesVector,
+  drawBreakwaterEdgeVector,
+  drawBridgeOverlayVector,
+  drawBuildingOverlayVector,
+  drawDeepWaterOverlayVector,
+  drawEvacExitArrowVector,
+  drawFieldBrushOverlayVector,
+  drawHedgeTreeClumpVector,
+  drawHexCornerBracketsVector,
+  drawHexNoiseOverlayVector,
+  drawHexOutlineVector,
+  drawMudOverlayVector,
+  drawOneTreeClumpVector,
+  drawRoadOverlayVector,
+  drawSegmentedHexOutlineVector,
+  drawShermanSpawnEntryArrowVector,
+  drawWaterBankOverlayVector,
+} from './BattleTerrainVectorDraw';
+import {
+  drawCampaignUpgradeCardFrameVector,
+  drawCampaignUpgradeFooterVector,
+  drawCampaignUpgradeIconVector,
+  drawCampaignUpgradePanelVector,
+  drawCampaignUpgradePlaqueVector,
+  redrawCampaignUpgradeConfirmButtonVector,
+} from './BattleCampaignUpgradeDraw';
+import {
+  buildAmmoTooltipNode,
+  buildBattleHudControls,
+  buildCrewTooltipNode,
+  buildMultiRegionMinimapNode,
+  buildPopupResultsToggleControl,
+  createTerrainLoadingOverlayControls,
+  redrawPopupResultsToggleGraphics,
+  redrawTerrainLoadingDecoration,
+  redrawTerrainLoadingProgressBar,
+} from './BattleHudBuilder';
+import {
+  drawDiePipsVector,
+  drawInsetDiePipVector,
+  drawRoundedDieBodyVector,
+} from './BattleDieRenderer';
+import { drawTrainCarHelper } from './BattleTrainRenderer';
+import {
+  factionForPvpUnit as factionForPvpUnitHelper,
+  partitionPvpSnapshotUnits,
+  playPvpRemoteActionCueHelper,
+  preparePvpRemoteAnimationsHelper,
+  snapshotUnitFromPvpUnit as snapshotUnitFromPvpUnitHelper,
+  unitFromPvpSnapshot as unitFromPvpSnapshotHelper,
+} from './BattlePvpSync';
+import {
+  drawHighExplosiveBlastVfx,
+  drawInfantryBulletVolleyVfx,
+  drawInfantryRocketTraceVfx,
+  drawMachineGunBurstVfx,
+  drawMuzzleFlashVfx,
+  drawMuzzleSmokeVfx,
+  drawProjectilePenetrationVfx,
+  drawProjectileSparkVfx,
+  drawProjectileTraceVfx,
+  drawSniperBulletTraceVfx,
+  drawStukaBlastVfx,
+  drawStukaCannonBurstVfx,
+  drawTankEngineExhaustVfx,
+  vfxSeededUnit,
+} from './BattleVfxRenderer';
+import {
+  buildDiceRuleModalSpec,
+  hitThresholdRows,
+  highExplosiveCoverLabel,
+  formatArmorFaceText,
+  formatDamageCheckTypeText,
+  formatDamageTableEffectText,
+  formatDamageTargetClassText,
+  populateDiceRulePenView,
+  type DiceRuleModalSpec,
+} from './BattleDiceRuleView';
 /**
  * BattleScene —— 把 mission_01.json 渲染为六角格地图，支持骰子驱动的"移动阶段 /
  * 攻击阶段"双子阶段、敌方贪心 AI 与存读档。
@@ -80,7 +194,6 @@ import {
   Label,
   Mask,
   Node,
-  RichText,
   Rect,
   ScrollView,
   Size,
@@ -112,6 +225,28 @@ import {
   offsetToAxial,
   rotateDirection,
 } from '../core/HexGrid';
+import { battlefieldPanBounds, battlefieldScreenOffset, battlefieldTileBoundsCenter, pickBattlefieldTile } from './BattlefieldCameraGeometry';
+import {
+  combatLogIsVisible, formatCombatLogSummary, localizeCombatLogEntry,
+} from './BattleCombatLogFormat';
+import { combatLogRowIsVisible, createCombatLogPanel, layoutCombatLogRows, renderCombatLogRow } from './BattleCombatLogView';
+import { prepareCombatLogReplay } from './BattleCombatLogReplay';
+import { TurnReport, type ReportPoint } from '../core/TurnReport';
+import { createReportStrip, mountTurnReport } from './TurnReportView';
+import { assignedMember, completeCrewStage, copyCrewArchive, enterCrewStage, recordCrewMemory, type CrewArchive,
+  trainingOptions, trainCrew, type TrainingChoices, crewPoolBonus, crewCanAdvance, syncCrewLevels, campOffer, campBonusActive } from '../core/CampaignCrew';
+import { crewName, crewRank, crewStageResult, mountOpeningRoster, mountCrewBriefing, mountCrewFiles, mountCrewTraining, showCrewPortrait } from './CampaignCrewView';
+import {
+  ADVANCE_BTN_W, BATTLE_SETTINGS_R, HUD_MISSION_TITLE_H, HUD_SHIFT_FOR_MISSION, PVP_TURN_TIMER_H, STATUS_PANEL_EDGE_INSET,
+  battleHudLayout, battleHudOperationY,
+} from './BattleHudLayout';
+import { buildTileInspectTerrainText, buildUnitInspectStats, collectUnitInspectStatusLines } from './BattleTileInspectContent';
+import { createTileInspectPanel, renderTileInspectContent } from './BattleTileInspectPanel';
+import {
+  addTileInspectCustomSprite, addTileInspectFittedSprite, addTileInspectSplitTank, addTileInspectSpriteNode,
+  addTileInspectTopDownTankSprite, mountTileInspectTerrainPreview, mountTileInspectUnitPreview, tileInspectFacingAngle, tileInspectForwardVec, tileInspectNeighborSeawalls,
+  tileInspectVisibleEdges,
+} from './BattleTileInspectPreview';
 import {
   limitTurretTraverse,
   turretTurnDistance,
@@ -120,13 +255,16 @@ import {
 } from '../core/TurretTraverse';
 import {
   actionDicePool,
+  canReserveDie,
   classifyAttackDie,
   classifyMiscDie,
   classifyMoveDie,
   rollActionDice,
 } from '../core/ActionDice';
+import type { ReservedDie } from '../core/ActionDice';
 import { PLAYER_DICE_POOL, PLAYER_HARDCORE_DICE_POOL } from '../core/PlayerActionDB';
-import { applyAttack, applyHighExplosiveAttack, applyMGAttack, AttackReport, bunkerHighExplosiveThresholds, canAttack, canMGAttack, CrewDeathResult, DamageEffect, effectivePenetrationBreakdown, HighExplosiveReport, isBunkerShootingPortAttack, hitBreakdown, hitThreshold, HVAP_EFFECTIVE_RANGE_BONUS, HVAP_PENETRATION_BONUS, highExplosiveDestroyThreshold, maxMGHitRoll, MG_MAX_RANGE, mgHitBreakdown, mgHitThreshold, mgHitThresholdModifierDetails, nonPlayerTankWeaponForTarget, previewAttack, probHit2d6, resolveCrewCheck, resolveDamageEffect, rollAttack as rollMainGunAttack, rollHighExplosiveAttack as rollHEAttack, rollMGAttack, rollSelectedTankMachineGunAttacks, selectTankMachineGun, TankMachineGunSelection } from '../core/Combat';
+import type { PlayerShotProbability } from '../core/Combat';
+import { applyAttack, applyHighExplosiveAttack, applyMGAttack, AttackReport, canAttack, canMGAttack, CrewDeathResult, DamageEffect, effectivePenetrationBreakdown, HighExplosiveReport, isBunkerShootingPortAttack, hitBreakdown, hitThreshold, HVAP_EFFECTIVE_RANGE_BONUS, HVAP_PENETRATION_BONUS, maxMGHitRoll, MG_MAX_RANGE, mgHitBreakdown, mgHitThreshold, mgHitThresholdModifierDetails, nonPlayerTankWeaponForTarget, playerShotProbability, probHit2d6, resolveCrewCheck, resolveDamageEffect, rollAttack as rollMainGunAttack, rollHighExplosiveAttack as rollHEAttack, rollMGAttack, rollSelectedTankMachineGunAttacks, selectTankMachineGun, TankMachineGunSelection } from '../core/Combat';
 import type { AttackContext, TankMachineGun } from '../core/Combat';
 import { clearLockedFire, finishLockedFireAttack } from '../core/LockedFire';
 import { DAMAGE_TABLE } from '../core/DamageTableDB';
@@ -135,6 +273,15 @@ import { fireCheckProfileFor, resolveFireCheckEffect, resolveFireCheckLowest, Fi
 import { RNG } from '../core/Dice';
 import { t, setLang, getLang, LangCode } from '../core/Lang';
 import { bindButtonPressScale } from './ButtonFeedback';
+import { mountBattleSettings } from './BattleSettingsPanel';
+import {
+  BATTLE_MODAL_DIVIDER, bindBattleModalButtonLabel, createBattleCircleButton, createBattleModalLabel,
+  createBattleRectButton, drawFieldPanel, opaqueButtonFill, type BattleRectButtonRefs,
+} from './BattleModalControls';
+import {
+  BATTLE_MODAL_TEXT_OUTLINE, MODAL_CLOSE_BG,
+  createBattleModal, createDiceRuleModal, drawDicePopupPanel, measureBattleModalText,
+} from './BattleModal';
 import {
   applyAdaptiveResolution,
   createAdaptiveFullscreenMask,
@@ -170,7 +317,9 @@ import { loadMission, LoadedMission } from '../core/MissionLoader';
 import { computePlayerVisibleHexes, computeRadioSharedVisibleHexes, computeUnitVisibleHexes, currentGunnerVisionRange, currentVisionRange, diagonalGunnerClickPreference, diagonalMainGunDirectionForHex, fogOfWarEnabled, HEAVY_ARTILLERY_VISION_RANGE, isHexInOwnAttackVision, isUnitInVision, reconcileDiagonalGunnerSideAfterMove } from '../core/FogOfWar';
 import { getUnitStats } from '../core/UnitDB';
 import { buildObjectiveHudLines, objectiveDestroyProgressLangKey, ObjHudLine } from '../core/MissionObjectiveHud';
-import { checkOutcome, isPlayerTankEvacDrive, isPlayerTankEvacTurn, MissionOutcome } from '../core/Objective';
+import { campaignDefeatReason, checkOutcome, isPlayerTankEvacDrive, isPlayerTankEvacTurn, MissionOutcome } from '../core/Objective';
+import { activeAreaFlags, areaGoals, areaConditionHint, areaExit, areaUsesCell, mainCount, visibleAreaUnits, areaFlagVisible, areaGoalText, areaStars, areaTileHints, canSettleArea, areaInvitation, awaitingDecision, decideAreaInvitation } from '../core/AreaObjectives';
+import { areaFlagColor, createAreaFlag } from './AreaObjectiveFlag';
 import {
   AdjacentInfantryVolleyPreview,
   GermanTruckMoveSegment,
@@ -185,47 +334,27 @@ import {
   createCustomTurnEndEventProvider,
   OfficialTurnEndEventProvider,
 } from '../core/TurnEndEventRuntime';
-import { turnEndRowPresentation, turnEndSummaryKey } from '../core/TurnEndPresentation';
+import { turnEndListEffectKey, turnEndReferenceText, turnEndRowPresentation, turnEndSummaryKey } from '../core/TurnEndPresentation';
+import { showTurnEndReferencePanel } from './BattleTurnEndReferencePanel';
 import { airborneReactionContext, AirbornePlan, landAirborneUnit, planAirborneSupport } from '../core/AirborneSupport';
 import { roundEventConditionMet, roundEventsForTurn } from '../core/RoundEvents';
+import { radioRange, radioBlock, radioGoal, radioName, radioAllowsStep, requestFor, type RadioIntent, type RadioRequest } from '../core/RadioRequest';
 import type { RoundEventConfig } from '../core/types';
 import type { TurnEndEventProvider } from '../core/TurnEndEventRuntime';
 
-/** 回合结束事件表弹窗：效果类型 → lang key */
-const TURN_END_LIST_EFFECT_KEYS: Record<TurnEndEffectType, string> = {
-  none: 'battle.turnEndList.effect.none',
-  sniper: 'battle.turnEndList.effect.sniper',
-  commander_extra: 'battle.turnEndList.effect.commander_extra',
-  infantry_spawn: 'battle.turnEndList.effect.infantry_spawn',
-  adjacent_infantry_fire: 'battle.turnEndList.effect.adjacent_infantry_fire',
-  mechanical_failure: 'battle.turnEndList.effect.mechanical_failure',
-  stuka: 'battle.turnEndList.effect.stuka',
-  panzer3_spawn: 'battle.turnEndList.effect.panzer3_spawn',
-  road_mine: 'battle.turnEndList.effect.road_mine',
-  panzer4_spawn: 'battle.turnEndList.effect.panzer4_spawn',
-  tiger_spawn: 'battle.turnEndList.effect.tiger_spawn',
-  sherman_spawn: 'battle.turnEndList.effect.sherman_spawn',
-  german_truck_move: 'battle.turnEndList.effect.german_truck_move',
-  clear_mine: 'battle.turnEndList.effect.clear_mine',
-  type95_spawn: 'battle.turnEndList.effect.type95_spawn',
-  type97_spawn: 'battle.turnEndList.effect.type97_spawn',
-  heavy_mortar: 'battle.turnEndList.effect.heavy_mortar',
-  airborne_support: 'battle.turnEndList.effect.airborne_support',
-};
-
-function turnEndListEffectKey(effectType: TurnEndEffectType, theater?: string): string {
-  if (theater === 'pacific' && effectType === 'infantry_spawn') {
-    return 'battle.turnEndList.effect.japanese_infantry_spawn';
-  }
-  return TURN_END_LIST_EFFECT_KEYS[effectType];
-}
 import { applySave, captureSave, SaveData, SavePlayerStep } from '../core/SaveLoad';
 import { GameSession } from '../core/GameSession';
 import { currentRegionDefinition, refreshRegionIntel, regionAt, regionalSupportStep, regionalSupportTurn,
   updateRegionalVictory, regionalReinforcementAllowed } from '../core/MultiRegion';
 import { applyRegionalReinforcement, rollRegionalEvent } from '../core/MultiRegionEvents';
 import { missionWithSelectedPlayerTank } from '../core/PlayerTankSelection';
-import { CAMPAIGN_CHAPTER_ID, getCampaign } from '../core/CampaignDB';
+import { CAMPAIGN_CHAPTER_ID, getCampaign, JUNCTION_ID, NORMANDY_ID, STANDARD_ID } from '../core/CampaignDB';
+import { previewOpening, roadOpening, roadProgress } from '../core/RoadOpening';
+import { buildStandard, roadChallenges, roadEvent, roadText, stageResult } from '../core/StandardCampaign';
+import { finishPractice, type PracticeResult } from '../core/PracticeScore';
+import { mountPracticeReport, mountStandardReport } from './StandardReport';
+import { buildNormandy, normandyHints, normandyOffer, normandySubtitle, normandyTitle, settleNormandy } from '../core/NormandyCampaign';
+import { buildJunctionCampaign, chooseRoute, routeBrief, type CampaignRoute } from '../core/CampaignRoutes';
 import {
   StitchedCampaignData,
   campaignSegmentForOffset,
@@ -233,6 +362,9 @@ import {
   stitchCampaignMissions,
 } from '../core/CampaignRuntime';
 import {
+  adjacentMovePartners,
+  campaignUpgradeTrial,
+  savedUpgradeTrial,
   applyCampaignUpgradesToSherman,
   campaignUpgradeDefinition,
   campaignUpgradeDiceBonus,
@@ -243,8 +375,8 @@ import {
   resetCampaignUpgradeSegmentCharges,
   reviveFirstCampaignCrewMember,
 } from '../core/CampaignUpgrade';
-import type { CampaignUpgradeDefinition, CampaignUpgradeId } from '../core/CampaignUpgrade';
-import { getGameModeConfig } from '../core/GameMode';
+import type { CampaignUpgradeTrial, CampaignUpgradeDefinition, CampaignUpgradeId } from '../core/CampaignUpgrade';
+import { getGameModeConfig, requiresHardcoreRestart } from '../core/GameMode';
 import { firstDamagedRepairableComponent, repairableComponentById, repairableComponentsFor, RepairableComponentId } from '../core/RepairableComponents';
 import { commanderHatchDisplaySize, commanderHatchVisualState, fixedTankCommanderHatchTransform, shouldNonPlayerTankOpenCommanderHatch } from '../core/CommanderHatch';
 import { pvpFactionOf, pvpParityLabel } from '../core/PvpConfig';
@@ -312,8 +444,8 @@ import {
   mainGunRecoilOffset,
 } from './MainGunRecoil';
 import { syncServerProfile } from '../core/AuthService';
-import { clearCompletedMissionSave, readActiveSaveRaw, writeActiveSaveRaw } from '../core/SaveSlot';
-import { clearCampaignCheckpoint, readCampaignCheckpoint, writeCampaignCheckpoint } from '../core/CampaignCheckpointStore';
+import { clearCompletedMissionSave, getActiveSaveKey, readActiveSaveRaw, writeActiveSaveRaw } from '../core/SaveSlot';
+import { clearCampaignCheckpoint, matchesDeparture, readCampaignCheckpoint, writeCampaignCheckpoint } from '../core/CampaignCheckpointStore';
 import { clearCompletedCampaignRun, readCampaignRun, writeCampaignRun } from '../core/CampaignRunStore';
 import {
   SPLIT_TANK_KINDS,
@@ -367,7 +499,7 @@ import {
   playUiClick,
 } from '../audio/GameAudio';
 import { visualDamageSmokeLevel, visualFireEffectLevel } from '../core/UnitVisualState';
-import { commanderHasSkill, crewLevelFor, infantryTurnActions, normalizePlayerCrewLevels, normalizeUnitLevel, nonPlayerTankFirepowerBonus, unitLevelOf } from '../core/UnitLevel';
+import { commanderHasSkill, crewLevelFor, infantryTurnActions, normalizePlayerCrewLevels, normalizeUnitLevel, unitLevelOf } from '../core/UnitLevel';
 import {
   applyUrbanStructureDamage,
   europeanRoadSurfaceClearance,
@@ -429,50 +561,11 @@ function drawMiniHexTerrain(g: Graphics, cx: number, cy: number, size: number, f
   g.stroke();
 }
 
-function opaqueButtonFill(color: Color): Color {
-  return new Color(color.r, color.g, color.b, 255);
-}
-
-function drawFieldPanel(
-  g: Graphics,
-  w: number,
-  h: number,
-  fill: Color,
-  border: Color,
-  accent: Color,
-  drawInnerStroke: boolean = true,
-) {
-  const x = -w / 2;
-  const y = -h / 2;
-  drawMilitaryPanel(g, w, h, fill, border, accent, false);
-  if (drawInnerStroke) {
-    g.strokeColor = new Color(14, 16, 14, 185);
-    g.lineWidth = 1;
-    g.roundRect(x + 5.5, y + 5.5, w - 11, h - 11, 2);
-    g.stroke();
-  }
-}
-
-function drawDicePopupPanel(g: Graphics, w: number, h: number, fill: Color, border: Color) {
-  g.fillColor = fill;
-  g.roundRect(-w * 0.5, -h * 0.5, w, h, 12);
-  g.fill();
-  g.strokeColor = border;
-  g.lineWidth = 2;
-  g.roundRect(-w * 0.5, -h * 0.5, w, h, 12);
-  g.stroke();
-}
-
 const { ccclass, property } = _decorator;
-
-/** 使用通用俯视 PNG 池的车辆单位；玩家谢尔曼仍额外占用专属节点 */
-type EnemyTopKind = TankVisualKind;
 
 function isEnemyTopKind(k: UnitKind): k is EnemyTopKind {
   return (TANK_VISUAL_KINDS as readonly UnitKind[]).includes(k);
 }
-
-type DestroyedTopKind = TankVisualKind;
 
 function isDestroyedTopKind(k: UnitKind): k is DestroyedTopKind {
   return (TANK_VISUAL_KINDS as readonly UnitKind[]).includes(k);
@@ -482,48 +575,12 @@ function isSplitTankKind(k: UnitKind): k is SplitTankKind {
   return (SPLIT_TANK_KINDS as readonly UnitKind[]).includes(k);
 }
 
-interface SplitTankSpriteAssets {
-  hull: SpriteFrame | null;
-  turret: SpriteFrame | null;
-  hullDisplayW: number;
-  hullDisplayH: number;
-}
-
-interface EngineVibrationVisual {
-  node: Node;
-  baseX: number;
-  baseY: number;
-  baseAngle: number;
-  bodyAngleDeg: number;
-  phaseOffset: number;
-}
-
-interface TankExhaustEmitterState {
-  idleAccumulator: number;
-  distanceRemainder: number;
-  movingSpacing: number;
-  wasMoving: boolean;
-  previousOrigins: TankExhaustPoint[];
-  currentOrigins: TankExhaustPoint[];
-  sampleFractions: number[];
-  spawnPoint: TankExhaustPoint;
-}
-
 const TIGER_SPLIT_VISUAL_CONFIG = splitTankVisualConfigOf('tiger');
 const PANZER4_SPLIT_VISUAL_CONFIG = splitTankVisualConfigOf('panzer4');
 const PANZER3_SPLIT_VISUAL_CONFIG = splitTankVisualConfigOf('panzer3');
 const TIGER_SPLIT_GEOMETRY_CONFIG = splitTankGeometryConfigOf('tiger');
 const PANZER4_SPLIT_GEOMETRY_CONFIG = splitTankGeometryConfigOf('panzer4');
 const PANZER3_SPLIT_GEOMETRY_CONFIG = splitTankGeometryConfigOf('panzer3');
-
-/** 着火检定预掷结果：确认后才写入谢尔曼状态 */
-interface FireCheckPreparedStep {
-  die: number;
-  effect: FireCheckEffect;
-  crewDie?: number;
-  /** 阵亡检定为 null 表示虚惊；1–5 为乘员位 */
-  crewSlot?: number | null;
-}
 
 /** 三阶缓出：起步快、收尾慢，最适合"惯性滑停"的坦克移动 */
 function easeOutCubic(t: number): number {
@@ -726,153 +783,6 @@ function aiColumnDisplayName(col: AIColumn): string {
   return t(`dice.aiCol.${col}`);
 }
 
-/** 任意单位正在播放的移动 / 转向动画（谢尔曼 / 敌坦克通用） */
-interface MoveAnim {
-  unit: Unit;
-  kind: 'move' | 'turn';
-  fromQ: number;
-  fromR: number;
-  toQ: number;
-  toR: number;
-  t: number;     // 0..1
-  dur: number;   // 秒
-  /** kind==='turn'：一步 60° 的起止朝向 */
-  turnFrom?: Direction;
-  turnTo?: Direction;
-  /** 撤离位移（含双格转向），结束时置 shermanEvacuated 并判胜 */
-  evacExit?: boolean;
-  /** Campaign-only exit: rotate the player turret to the hull while the tank drives out. */
-  campaignExitTurretPrepared?: boolean;
-  campaignExitTurretFrom?: FireDirection;
-  campaignExitTurretTo?: FireDirection;
-  campaignExitTurretSoundPlaying?: boolean;
-  /** kind==='move'：德军卡车沿公路末端驶离地图的最后一个位移，结束时置 truckEscapeDefeat（须在抵达最后一格之后的驶离段） */
-  truckExitDefeat?: boolean;
-  /** Fixed spatial samples keep wreck pushing independent of frame rate/redraws. */
-  wreckPushStep?: number;
-  /** Stationary infantry retain their pre-move positions until logical arrival. */
-  infantryFormations?: Map<Unit, Array<{ ox: number; oy: number }>>;
-  /** Walking soldiers interpolate between fixed departure and arrival slots. */
-  infantryMoveFormation?: {
-    hexSize: number;
-    from: Array<{ ox: number; oy: number }>;
-    to: Array<{ ox: number; oy: number }>;
-  };
-}
-
-type DestroyedTurretLaunchCause = 'impact' | 'ammoExplosion';
-
-/** One detached turret sprite animated in map-local screen space. */
-interface DestroyedTurretVisual {
-  unitId: string;
-  origin: Axial;
-  node: Node;
-  opacity: UIOpacity;
-  startX: number;
-  startY: number;
-  dirX: number;
-  dirY: number;
-  distance: number;
-  duration: number;
-  remainTime: number;
-  fadeDuration: number;
-  maxScale: number;
-  /** Final scale relative to the turret's mounted size. */
-  groundScale: number;
-  startAngle: number;
-  rotateAngle: number;
-  elapsed: number;
-}
-
-/** Permanent ground mark for one completed hex-to-hex tank movement. */
-interface TankTrackMove {
-  serial: number;
-  unitId: string;
-  fromQ: number;
-  fromR: number;
-  toQ: number;
-  toR: number;
-  /** Half the rendered distance between the left and right track centres. */
-  halfGap: number;
-  /** Half the rendered hull length used to cover both ends of the swept footprint. */
-  halfBodyLength: number;
-  /** Quantized from rendered hull width so similar tanks still share a stroke batch. */
-  lineWidth: number;
-  /** A false endpoint is trimmed so the newer straight segment owns the shared hull footprint. */
-  extendFrom: boolean;
-  extendTo: boolean;
-  /** Uses the same eased 0..1 progress as the tank's movement animation. */
-  progress: number;
-  /** Number of completed full turns since this mark was created. */
-  fadeSteps: number;
-  /** Two-hex vehicles render at the midpoint rather than their front anchor. */
-  centerOffset?: Axial;
-  bodyOffset?: { forward: number; right: number; facing: Direction };
-}
-
-/** Permanent tread-end paths: pivot arcs or a translating two-hex manoeuvre. */
-interface TankTrackTurn {
-  serial: number;
-  unitId: string;
-  q: number;
-  r: number;
-  halfGap: number;
-  halfBodyLength: number;
-  lineWidth: number;
-  fromAngle: number;
-  toAngle: number;
-  progress: number;
-  fadeSteps: number;
-  steering?: {
-    from: Axial;
-    to: Axial;
-    offsetForward: number;
-    offsetRight: number;
-  };
-}
-
-interface TurretAimAnim {
-  unit: Unit;
-  from: FireDirection;
-  to: FireDirection;
-  t: number;
-  dur: number;
-  onDone: () => void;
-  fromVisualTarget?: Axial;
-  toVisualTarget?: Axial;
-  preserveRuleFacing?: boolean;
-  /** Whole-mount animations such as AT-gun rotation must not use the tank turret motor cue. */
-  suppressTurretSound?: boolean;
-}
-
-interface HardcoreATGunTarget {
-  target: Unit;
-  attacker: Unit;
-  direction: FireDirection;
-  turnDistance: number;
-  distance: number;
-  infantryAttack: boolean;
-  attackable: boolean;
-  terrainBlocked: boolean;
-  smokeBlocked: boolean;
-}
-
-interface CampaignPanAnim {
-  fromX: number;
-  fromY: number;
-  toX: number;
-  toY: number;
-  t: number;
-  dur: number;
-  onDone: () => void;
-}
-
-interface CampaignUpgradeCardRefs {
-  id: CampaignUpgradeId;
-  node: Node;
-  redraw: (selected: boolean) => void;
-}
-
 const CAMPAIGN_UPGRADE_ICON_ORDER: readonly CampaignUpgradeId[] = [
   'commander_cupola',
   'improved_optics',
@@ -896,196 +806,6 @@ const CAMPAIGN_UPGRADE_ICON_ORDER_V2: readonly CampaignUpgradeId[] = [
   'ammo_handling_optimization',
   'new_gun_mantlet',
 ];
-
-type DirectionLerp = {
-  from: FireDirection;
-  to: FireDirection;
-  t: number;
-  angular?: boolean;
-  fromVisualTarget?: Axial;
-  toVisualTarget?: Axial;
-};
-
-type Phase = 'player' | 'fireCheck' | 'ally' | 'enemy';
-
-/**
- * 玩家回合内的细分状态机：
- *   - 'choose'     : 等待玩家选择进入"移动阶段 / 攻击阶段"（顺序任意；两阶段均完成后自动进入杂项）
- *   - 'movement'   : 正在执行移动阶段，骰子托盘展示着本阶段剩余移动骰
- *   - 'attack'     : 正在执行攻击阶段；选中一颗主炮骰后进入"选目标"态，
- *                    点击敌人开火，结算后骰子从托盘消失
- *   - 'misc'       : 正在执行杂项阶段（C 列）。GDD §2.3 要求 C 列必须最后执行，
- *                    所以一旦进入 misc，本回合剩余的 movement / attack 就不能再进入了。
- * 三个阶段同一回合内互不可重复执行；均执行过（或 misc 已完成 / 移动+攻击都完成）后
- * 右下角按钮变红切为"结束回合"，再点才真正把控制权交给敌方。
- */
-type PlayerStep = 'choose' | 'movement' | 'attack' | 'misc';
-
-/** 骰子托盘里的单颗骰子；硬核模式额外记录所属动作列。 */
-interface DieSlot {
-  type?: 'attack' | 'movement'; // Test mode keeps each die's action column.
-  pip: number;    // 1..6 的点数
-  used: boolean;  // 执行后置 true；渲染时灰掉并跳过点击
-}
-
-/** 托盘里每颗骰子对应的视觉节点三件套（背景 + 点数文字 + 下方动作提示） */
-interface DieVisual {
-  root: Node;           // 作为容器承接触摸
-  bg: Graphics;         // 骰子方块 + 边框
-  pips: Graphics;       // 骰面点阵
-  faceLabel: Label;     // 大号点数
-  hintLabel: Label;     // 下方动作提示（"转向 / 驾驶 / 主炮 / 装填 / —"）
-}
-
-/**
- * 攻击掷骰展示面板的状态机（§3.4 三段式）：
- *   - hit-roll : 2d6 骰子面在飞速循环
- *   - hit-show : 锁定 2d6 真值并显示"命中 / 未命中"
- *   - pen-roll : （仅命中时进入）2d6 穿甲骰在飞速循环
- *   - pen-show : 锁定 2d6 并显示"击穿 / 跳弹"
- *   - dmg-roll : （仅击穿时进入）1d6 伤害骰在飞速循环
- *   - dmg-show : 锁定 1d6 并显示"摧毁 / 起火 / 炮塔受损 / 痛痪 / 阵亡检定 / 受损"
- *   - hold     : 显示最终结果（起火 / 击毁 / 跳弹 / MISS / 炮塔 / 痛痪…），停顿后自毁
- *   - done     : 即将销毁，advanceDiceShow 里用来幂等保护
- *
- * 动画用 update() 里的 t 累加驱动，因此不依赖任何 tween 库；
- * 期间 this.diceShow !== null 会屏蔽一切玩家 / 敌方新指令。
- */
-type DiceStage =
-  | 'hit-roll' | 'hit-show'
-  | 'pen-roll' | 'pen-show'
-  | 'dmg-roll' | 'dmg-show'
-  | 'crew-roll' | 'crew-show'
-  | 'hold' | 'done';
-type DiceRuleKind = 'hit' | 'pen' | 'damage' | 'crew' | 'he';
-
-interface HighExplosiveCollateralResult {
-  target: Unit;
-  report: HighExplosiveReport;
-}
-
-interface DiceShow {
-  stage: DiceStage;
-  t: number;                 // 当前阶段已经经过的秒数
-  report: AttackReport;      // 已 rollAttack 得出的最终结果（不能再变）
-  /** Hardcore HE uses the same modal lifecycle with blast-specific labels. */
-  highExplosiveReport: HighExplosiveReport | null;
-  /** Protected HE blast checks against infantry sharing the primary tank's hex. */
-  highExplosiveCollateral: HighExplosiveCollateralResult[];
-  attackerLabel: string;     // 标题里的攻击方名（"玩家" / "敌方 panzer4"）
-  targetLabel: string;       // 标题里的目标名（"panzer4" / "谢尔曼"）
-  /**
-   * 是否"机枪模式"（§3.6 B 列 3/4 / C 列 2）：
-   *   - 面板只显示 2d6 + 命中阈值 + 结果三段
-   *   - 状态机在 hit-show 结束后直接跳到 hold，不进入 pen/dmg/crew
-   *   - 底部大字改用 MG 专属文案（"步兵击毙 / MISS"）
-  */
-  mg: boolean;
-  /** Second independent MG result when coaxial and hull weapons cover one target. */
-  secondaryMGReport: AttackReport | null;
-  /** Weapon committed to this attack before aiming; never predict another traverse for VFX. */
-  tankMachineGun?: TankMachineGun;
-  attackSound: string;
-  /** Precision fire already played cannon audio/muzzle flash after its aim hold. */
-  fireEffectPlayed: boolean;
-  attacker: Unit | null;
-  target: Unit | null;
-  /** Snapshot before attack resolution, so a doubles kill cannot erase the exposed-commander hint. */
-  targetCommanderExposed: boolean;
-  onDone: () => void;        // 确认/自动关闭回调：确保已结算并继续后续调度
-  /** 骰面最终结果揭示时立即写入状态；确认按钮不负责延迟展示结果。 */
-  onHold: (() => void) | null;
-  /** HE 炮弹到达目标并生成爆炸后，再同帧落地伤害表现。 */
-  onHighExplosiveImpact: (() => void) | null;
-  requireManualClose: boolean;
-  finalized: boolean;        // 保险位，避免 onDone 被回调多次
-  holdNotified: boolean;
-  earlyDestroyedVisualApplied: boolean;
-  // 视觉
-  panelRoot: Node;
-  hitDieLabels: Label[];     // 2 颗命中骰
-  hitSumLabel: Label;        // "= N"
-  hitNeedLabel: Label;       // "需≥N"
-  hitVerdictLabel: Label;    // "命中！" / "未命中"
-  hitSpecialLabel: Label | null;
-  secondaryMGDieLabel: Label | null;
-  secondaryMGNeedLabel: Label | null;
-  secondaryMGVerdictLabel: Label | null;
-  penDieLabels: Label[];    // 穿甲骰（2 颗）
-  penNeedLabel: Label | null;
-  penVerdictLabel: Label | null;
-  highExplosiveCollateralRows: Array<{
-    dieLabels: Label[];
-    needLabel: Label;
-    verdictLabel: Label;
-  }>;
-  dmgDieLabel: Label | null; // 1 颗伤害骰（仅 penetrated 时展示）
-  dmgTitleLabel: Label | null;  // "伤害检定" 标题
-  dmgEffectLabel: Label | null; // "起火 / 炮塔受损 / 痛痪 / 阵亡检定 / 摧毁 / 受损"
-  crewDieLabel: Label | null;    // 1 颗阵亡检定骰（仅 damageEffect==='crewCheck' 时存在）
-  crewTitleLabel: Label | null;  // "阵亡检定" 标题
-  crewEffectLabel: Label | null; // "驾驶员阵亡 / 虚惊 / …"
-  outcomeLabel: Label;       // 底部大字：起火 / 击毁 / 跳弹 / MISS / 炮塔 / 痛痪 / 乘员阵亡
-  confirmButton: Node | null;
-  ruleModalRoot: Node | null;
-}
-
-type CombatLogParams = Record<string, string | number>;
-interface CombatLogI18nEntry {
-  key: string;
-  params?: CombatLogParams;
-  replay?: CombatLogReplay;
-  regionId?: string;
-  regionTurn?: number;
-}
-type CombatLogEntry = string | CombatLogI18nEntry;
-type CombatLogTone = 'good' | 'bad' | 'neutral';
-type CombatLogUnitTone = 'player' | 'ally' | 'enemy';
-type CombatLogReplay =
-  | { kind: 'attack'; report: AttackReport; attackerKind: UnitKind; targetKind: UnitKind; mg: boolean; attackerTone?: CombatLogUnitTone; targetTone?: CombatLogUnitTone; highExplosiveReport?: HighExplosiveReport; highExplosiveCollateral?: HighExplosiveCollateralResult[]; secondaryMGReport?: AttackReport }
-  | { kind: 'fire'; dice: number[]; introKey: string; introParams: Record<string, string | number>; bodyText: string; resultKey: string; resultParams?: Record<string, string | number> }
-  | { kind: 'turnEnd'; dice: number[]; extraPhases: TurnEndExtraDicePhase[]; bodyKey: string; bodyParams: Record<string, string | number>; effectKey: string }
-  | { kind: 'casualty'; dice: number[]; providerText: string; resultText: string; hits: number; limit: number };
-
-const COMBAT_LOG_COLOR = {
-  good: '#72f08a',
-  bad: '#ff6b6b',
-  fire: '#ffad4f',
-  damage: '#ffd166',
-  mobility: '#c89cff',
-  guard: '#9fd3ff',
-  neutral: '#e4e9f0',
-};
-const COMBAT_LOG_UNIT_COLOR: Record<CombatLogUnitTone, string> = {
-  player: '#b8ffc8', ally: '#c8e6ff', enemy: '#ffb6cf',
-};
-
-const COMBAT_LOG_ALWAYS_GOOD = [
-  '灭火', 'Fire suppression', 'fire suppression', 'fire level -1', 'Fire Level -1',
-  '着火层数 -1', '击落', 'shot down', 'unharmed', '虚惊', 'False Alarm', 'false alarm',
-];
-const COMBAT_LOG_ALWAYS_BAD = [
-  '任务失败', 'mission failed', 'limit exceeded', '超过上限', '无法攻击', 'Cannot attack',
-];
-const COMBAT_LOG_CONTEXTUAL_GOOD = [
-  '命中击毙', 'Hit and killed', '目标摧毁', 'target destroyed', '击毁', '摧毁', 'Destroyed',
-  'destroyed', '阵亡', 'KIA', '击穿', 'penetrated',
-];
-const COMBAT_LOG_CONTEXTUAL_BAD = [
-  '未命中', 'MISS', 'miss', 'Miss', '跳弹', 'Ricochet', 'ricochet',
-];
-const COMBAT_LOG_FIRE_WORDS = ['着火', '起火', 'On Fire', 'Fire level', 'fire level'];
-const COMBAT_LOG_DAMAGE_WORDS = ['受损', 'Damaged', 'damage', '炮塔受损', 'Turret Hit'];
-const COMBAT_LOG_MOBILITY_WORDS = ['瘫痪', 'Immobilized'];
-const COMBAT_LOG_HIGHLIGHT_WORDS = [
-  ...COMBAT_LOG_ALWAYS_GOOD,
-  ...COMBAT_LOG_ALWAYS_BAD,
-  ...COMBAT_LOG_CONTEXTUAL_GOOD,
-  ...COMBAT_LOG_CONTEXTUAL_BAD,
-  ...COMBAT_LOG_FIRE_WORDS,
-  ...COMBAT_LOG_DAMAGE_WORDS,
-  ...COMBAT_LOG_MOBILITY_WORDS,
-].sort((a, b) => b.length - a.length);
 
 /** 战报浮字：一条挂在 mapNode 下的 Label，会上浮 + 渐隐 + 自毁 */
 interface Floater {
@@ -1488,7 +1208,6 @@ const BTN_BG_DISABLED = new Color( 78,  78,  78, 210);
 const BTN_BORDER     = MILITARY_UI.border;
 const HUD_TEXT_COLOR = MILITARY_UI.text;
 const PVP_TURN_TIMER_W = 360;
-const PVP_TURN_TIMER_H = 22;
 const PVP_TURN_DEFAULT_MS = 60000;
 /** 左上角第一行：关卡名（与回合条区分的稍弱白） */
 const HUD_MISSION_META_COLOR = new Color(226, 214, 174, 255);
@@ -1499,13 +1218,6 @@ const STATUS_PANEL_FONT_SCALE = 0.95;
 // and rightmost hexes at the minimum 1280-wide logical viewport.
 const MISSION_HUD_WIDTH = 336;
 const STATUS_PANEL_WIDTH = 236;
-const STATUS_PANEL_EDGE_INSET = 6;
-/** 与 `buildHUD` 中关卡标题 UITransform 高度一致，改布局须同步 */
-const HUD_MISSION_TITLE_H = 32;
-/** 关卡标题行下缘 与 回合状态行上缘 的间隙 */
-const HUD_MISSION_TO_TURN_GAP = 4;
-/** 原设计：目标首行 y=296、回合行顶 y=344；增加关卡标题后整体下推的步长 */
-const HUD_SHIFT_FOR_MISSION = HUD_MISSION_TITLE_H + HUD_MISSION_TO_TURN_GAP;
 /** 任务目标行：前置未完成 */
 const OBJ_HUD_LOCKED = new Color(150, 148, 132, 255);
 /** 任务目标行：当前可做、未完成 */
@@ -1516,7 +1228,6 @@ const OBJ_HUD_DONE = new Color(142, 205, 110, 255);
 const BATTLE_TURNEND_LIST_CX = 520;
 const BATTLE_SETTINGS_CX = 580;
 const BATTLE_SETTINGS_CY = 318;
-const BATTLE_SETTINGS_R = 24;
 
 // 战斗内设置 / 退出确认模态（与主菜单风格一致）
 const CANVAS_W = 1280;
@@ -1531,31 +1242,10 @@ const MAIN_MENU_STYLE_BG_BOTTOM = new Color(13, 18, 17, 255);
 const MAIN_MENU_STYLE_DIVIDER = new Color(145, 138, 100, 210);
 /** 底部「阶段选择条 + 玩家骰子托盘」共用行中心 Y（Canvas 坐标，负值越大越靠下） */
 const BOTTOM_PHASE_ROW_Y = -288;
-/** 骰子下方还有动作说明；为整组底部操作 UI 预留完整内容高度与安全边距。 */
-const BOTTOM_CONTROL_SAFE_INSET = 64;
-/** 右下角「下一阶段 / 结束回合」与阶段条大按钮同高，且与底部行垂直对齐 */
-const ADVANCE_BTN_W = 180;
 const ADVANCE_BTN_H = 72;
-const MODAL_BACKDROP     = new Color(  0,   0,   0, 180);
-const MODAL_PANEL_BG     = MILITARY_UI.panel;
 const DICE_EVENT_PANEL_BG = new Color(40, 44, 52, 51);
 const DICE_EVENT_PANEL_BORDER = new Color(90, 98, 110, 255);
-const TILE_INSPECT_PANEL_BG = DICE_EVENT_PANEL_BG;
-const MODAL_PANEL_BORDER = MILITARY_UI.border;
-const MODAL_CLOSE_BG     = new Color(134,  49,  42, 245);
-const SETTINGS_ICON_BG   = new Color( 45,  50,  44, 230);
-const SETTINGS_ICON_BD   = new Color(204, 190, 142, 205);
-const SLIDER_TRACK       = new Color( 70,  80,  90, 255);
-const SLIDER_FILL        = new Color(170, 110,  50, 255);
-const SLIDER_THUMB       = new Color(240, 215, 150, 255);
-const LANG_BTN_IDLE      = new Color( 59,  64,  54, 235);
-const LANG_BTN_ACTIVE    = new Color(145,  95,  44, 245);
-const LANG_BTN_ACTIVE_BD = new Color(240, 215, 150, 255);
-const BTN_EXIT_WARN      = new Color(134,  49,  42, 245);
 const BATTLE_BTN_ACCENT  = new Color(145,  95,  44, 245);
-const BATTLE_MODAL_DIVIDER = new Color(145, 138, 100, 210);
-const BATTLE_MODAL_TEXT_OUTLINE = new Color(0, 0, 0, 220);
-const BATTLE_MODAL_LEVEL_BORDER = new Color(204, 190, 142, 230);
 
 // 阶段选择条配色：两个按钮（移动=绿 / 攻击=红）；已执行过的阶段被灰掉禁用
 const PHASE_BTN_MOVE      = new Color(57, 82, 57, 255);
@@ -1705,34 +1395,6 @@ const EVAC_ARROW_STROKE = new Color(110,  20,  20, 240);
 const OFFICER_HALO_STROKE = new Color(220,  40,  40, 255);
 const OFFICER_TILE_STROKE = new Color(220,  40,  40, 255);
 
-/**
- * 2d6 之和 ≥ N 的精确概率（N 取 2..13；超出范围按边界处理）。
- * 36 种可能性下的累积分布，末位按百分比四舍五入展示。
- */
-const HIT_PROB_GE: ReadonlyArray<number> = [
-  /* 0 */ 1.000, 1.000,
-  /* 2 */ 36 / 36,
-  /* 3 */ 35 / 36,
-  /* 4 */ 33 / 36,
-  /* 5 */ 30 / 36,
-  /* 6 */ 26 / 36,
-  /* 7 */ 21 / 36,
-  /* 8 */ 15 / 36,
-  /* 9 */ 10 / 36,
-  /* 10 */ 6 / 36,
-  /* 11 */ 3 / 36,
-  /* 12 */ 1 / 36,
-  /* 13 */ 0,
-];
-
-/** 战斗模态内矩形按钮（与 MainMenuScene.makeRectButton 同构） */
-interface BattleRectButtonRefs {
-  node: Node;
-  graphics: Graphics;
-  label: Label | null;
-  redraw: (color: Color, opts?: { border?: boolean }) => void;
-}
-
 @ccclass('BattleScene')
 export class BattleScene extends Component {
 
@@ -1775,6 +1437,10 @@ export class BattleScene extends Component {
   /** Map-local aircraft and airdrops, above ground/fog and independent of unit redraws. */
   private airSupportLayerNode: Node | null = null;
   private mapNode: Node | null = null;
+  private areaFlagLayer: Node | null = null;
+  private mapFlags: Node[] = [];
+  private unitGoalBadges: Node[] = [];
+  private hudFlags: Node[] = [];
   private mapInputNode: Node | null = null;
   private hoveredTile: Tile | null = null;
   private hoverTileGraphics: Graphics | null = null;
@@ -2071,9 +1737,13 @@ export class BattleScene extends Component {
   private campaignPanAnim: CampaignPanAnim | null = null;
   private campaignAutoEvacActive = false;
   private campaignUpgradeIds: CampaignUpgradeId[] = [];
+  private upgradeTrial: CampaignUpgradeTrial | null = null;
+  private pairedRefundUsedTurn = 0;
+  private adjacentMoveUsedTurn = 0;
   private campaignUpgradeCandidates: CampaignUpgradeId[] = [];
   private campaignUpgradeChosenSegments = new Set<number>();
   private campaignUpgradeSelectedIndex = 1;
+  private campaignUpgradeCardTapped = false;
   private campaignUpgradeChoiceRoot: Node | null = null;
   private campaignUpgradeDetailRoot: Node | null = null;
   private campaignUpgradeChoiceCards: CampaignUpgradeCardRefs[] = [];
@@ -2090,6 +1760,11 @@ export class BattleScene extends Component {
   private campaignUpgradeHvapIconLoading = false;
   private campaignUpgradeHvapIconWaiters: Array<(icon: SpriteFrame | null) => void> = [];
   private retainedCampaignAttackDiePip: number | null = null;
+  private retainedAttackRollId?: string;
+  private chosenReserve?: ReservedDie;
+  private radioRequest?: RadioRequest;
+  private reserveButton?: Node;
+  private reserveButtonLabel?: Label;
   private offsetX = 0;
   private offsetY = 0;
   private standardHexSize = 0;
@@ -2253,7 +1928,15 @@ export class BattleScene extends Component {
   private activeActingFrameGraphics: Graphics | null = null;
   // 战斗 / 胜负
   private rng: RNG = new RNG(1);
+  private playtest: PlaytestRecorder | null = null;
+  private fastAI = false;
+  private playtestSetupSeed = 0;
+  private flushPlaytest = () => {
+    if (document.hidden) this.playtest?.wait?.mark('paused');
+    this.playtest?.flush();
+  };
   private outcome: MissionOutcome = 'ongoing';
+  private practiceResult?: PracticeResult;
   private outcomePanel: BattleOutcomePanel | null = null;
   private outcomeOverlayDelayCallback: (() => void) | null = null;
   private outcomeOverlayReady = false;
@@ -2277,6 +1960,7 @@ export class BattleScene extends Component {
   private firedAttackCueReports = new WeakSet<AttackReport>();
   // 命中预览 Label 池：常驻显示，随 redraw 整批重建
   private previewLabels: Node[] = [];
+  private previewPositions = new Map<Node, Axial>();
   private previewLabelNext = 0;
   private supportMarkerLayer: Node | null = null;
   private supportMarkerLabels: Node[] = [];
@@ -2355,7 +2039,7 @@ export class BattleScene extends Component {
   private missionHudPlateHeight = 0;
   /** 回合数下方：多行任务目标（与 `OBJECTIVE_HUD_MAX` 同序） */
   private objectiveHudLabels: Label[] = [];
-  private static readonly OBJECTIVE_HUD_MAX = 6;
+  private static readonly OBJECTIVE_HUD_MAX = 7;
   private endTurnBtn: Node | null = null;
   private endTurnBg: Graphics | null = null;
   private endTurnLabel: Label | null = null;
@@ -2494,35 +2178,23 @@ export class BattleScene extends Component {
   private battleModalRoot: Node | null = null;
   /** 地图格子介绍（地形 / 骰子规则 / 单位状态） */
   private tileInspectModalRoot: Node | null = null;
-  private tileInspectScroll: ScrollView | null = null;
-  private tileInspectVBar: { g: Graphics; viewH: number; trackH: number } | null = null;
   private onTileInspectBarFrame: (() => void) | null = null;
   /** 存读档飘字：叠在所有模态之上，短显后自毁 */
   private battleSettingsToastRoot: Node | null = null;
-  private battleSettingsRefs: {
-    bgmFill: Graphics | null;
-    bgmThumb: Node | null;
-    bgmLabel: Label | null;
-    sfxFill: Graphics | null;
-    sfxThumb: Node | null;
-    sfxLabel: Label | null;
-    langZhBtn: BattleRectButtonRefs | null;
-    langEnBtn: BattleRectButtonRefs | null;
-  } | null = null;
 
   /** 左下角战斗详细记录（可滚动；点击放大，点遮罩外区域缩小） */
   private combatLogRoot: Node | null = null;
   private combatLogPanel: Node | null = null;
-  private combatLogPanelBg: Graphics | null = null;
   private combatLogScroll: ScrollView | null = null;
   private combatLogContent: Node | null = null;
-  private combatLogLabel: RichText | null = null;
-  private combatLogPlainLabel: Label | null = null;
   private combatLogViewN: Node | null = null;
-  private combatLogTitleLab: Label | null = null;
   /** 玩家阶段中，记录区域下方若有战场格，本次触摸转交地图而不是滚动记录。 */
   private combatLogTouchTargetsMap = false;
   private combatLogLines: CombatLogEntry[] = [];
+  private turnReport: TurnReport | null = null;
+  private campaignCrew: CrewArchive | null = null;
+  private reportStrip: ReturnType<typeof createReportStrip> | null = null;
+  private reportMarker: Node | null = null;
   private combatLogEntryNodes: Node[] = [];
   private pendingCombatLogReplay: CombatLogReplay | null = null;
   private combatLogReplayOpen = false;
@@ -2532,14 +2204,10 @@ export class BattleScene extends Component {
   /** 含左右内边距后正文约 374px，与左下角战报安全区域一致。 */
   private static readonly COMBAT_LOG_W0 = 390;
   /** 文本本身进一步限制在战场六角格左侧留白内，面板可滚动区不因此缩窄。 */
-  private static readonly COMBAT_LOG_TEXT_MAX_W = 310;
   private static readonly COMBAT_LOG_H0 = 432;
   private static readonly COMBAT_LOG_PAD = 8;
-  private static readonly COMBAT_LOG_TITLE_H = 0;
   private static readonly COMBAT_LOG_BODY_FONT0 = 15;
   private static readonly COMBAT_LOG_BODY_LINE0 = 18;
-  private static readonly COMBAT_LOG_BODY_FONT1 = 15;
-  private static readonly COMBAT_LOG_BODY_LINE1 = 19;
   private static readonly COMBAT_LOG_BOTTOM_PAD = 10;
   /** 玩家骰子托盘单槽尺寸与间距（与 buildDiceTray / refreshDiceTray 共用） */
   private static readonly DICE_TRAY_SLOT = 58;
@@ -2732,6 +2400,12 @@ export class BattleScene extends Component {
   }
 
   onLoad() {
+    try {
+      this.fastAI = !GameSession.isPvp && localStorage.getItem(profileStorageKey('lone_sherman_fast_ai')) === '1';
+    } catch { /* Storage may be disabled. Keep normal speed. */ }
+    if (BUILD_FEATURES.localPlaytest && typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.flushPlaytest);
+    }
     applyAdaptiveResolution();
     resources.load('textures/ui/loading_sherman_side/spriteFrame', SpriteFrame, (err, frame) => {
       if (!this.isValid || err || !frame) return;
@@ -3408,6 +3082,10 @@ export class BattleScene extends Component {
   }
 
   onDestroy() {
+    if (BUILD_FEATURES.localPlaytest && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.flushPlaytest);
+    }
+    this.playtest?.finish('exit', this.playtestMoment());
     this.trainMoveAnimation = null;
     for (const visual of this.trainVisuals.values()) visual.destroy();
     this.trainVisuals.clear(); this.trainVisualDestroyed.clear();
@@ -3700,17 +3378,13 @@ export class BattleScene extends Component {
     const snapshot = this.buildLocalPvpInitialSnapshot();
     if (!pvp?.active || !snapshot || !this.mission) return;
     const localParity = pvp.localPlayer.parity;
-    const localMain = snapshot.units.find(u => u.ownerParity === localParity && u.role === 'protagonist');
-    if (localMain) {
-      this.mission.sherman = this.unitFromPvpSnapshot(localMain, 'usa', true);
+    const partitioned = partitionPvpSnapshotUnits(snapshot, localParity);
+    if (partitioned.sherman) {
+      this.mission.sherman = partitioned.sherman;
       this.mission.playerTank = this.mission.sherman;
     }
-    this.mission.allies = snapshot.units
-      .filter(u => u.ownerParity === localParity && u.role !== 'protagonist')
-      .map(u => this.unitFromPvpSnapshot(u, 'usa', true));
-    this.mission.enemies = snapshot.units
-      .filter(u => u.ownerParity !== localParity)
-      .map(u => this.unitFromPvpSnapshot(u, this.factionForPvpUnit(u), false));
+    this.mission.allies = partitioned.allies;
+    this.mission.enemies = partitioned.enemies;
     this.resetTurretFacingState();
     this.updatePvpSpawnMarkerForLocalParity(localParity);
     this.pvpCurrentParity = snapshot.currentParity;
@@ -3898,17 +3572,13 @@ export class BattleScene extends Component {
     this.turn = Math.max(1, Math.ceil(snapshot.turn / 2));
 
     const localParity = pvp.localPlayer.parity;
-    const localMain = snapshot.units.find(u => u.ownerParity === localParity && u.role === 'protagonist');
-    if (localMain) {
-      this.mission.sherman = this.unitFromPvpSnapshot(localMain, 'usa', true);
+    const partitioned = partitionPvpSnapshotUnits(snapshot, localParity);
+    if (partitioned.sherman) {
+      this.mission.sherman = partitioned.sherman;
       this.mission.playerTank = this.mission.sherman;
     }
-    this.mission.allies = snapshot.units
-      .filter(u => u.ownerParity === localParity && u.role !== 'protagonist')
-      .map(u => this.unitFromPvpSnapshot(u, 'usa', true));
-    this.mission.enemies = snapshot.units
-      .filter(u => u.ownerParity !== localParity)
-      .map(u => this.unitFromPvpSnapshot(u, this.factionForPvpUnit(u), false));
+    this.mission.allies = partitioned.allies;
+    this.mission.enemies = partitioned.enemies;
     this.resetTurretFacingState();
     this.applyPvpSmokeSnapshot(snapshot);
     // PVP snapshots replace the unit objects wholesale, bypassing the local
@@ -3955,348 +3625,56 @@ export class BattleScene extends Component {
 
   private playPvpRemoteActionCue(action: unknown) {
     if (!action || !this.mission) return;
-    const envelope = action as { details?: unknown };
-    const details = (envelope.details ?? action) as {
-      type?: string;
-      attackerId?: string;
-      actorId?: string;
-      targetId?: string;
-      report?: AttackReport;
-      reports?: AttackReport[];
-      tankMachineGun?: TankMachineGun;
-      heReport?: HighExplosiveReport;
-      attackSound?: string;
-      unitId?: string;
-      q?: number;
-      r?: number;
-      repairTarget?: RepairableComponentId;
-      open?: boolean;
-      hit?: boolean;
-      effect?: { hit?: boolean; effect?: string };
-    };
-    const allUnits = this.allUnits();
-    const byId = (id?: string) => id ? (allUnits.find(unit => unit.id === id) ?? null) : null;
-    const unit = byId(details.unitId ?? details.attackerId ?? details.actorId);
-    const atUnit = (fallback?: Unit | null) => fallback ?? unit ?? this.mission.sherman;
-    const atQr = (fallback?: Unit | null) => ({
-      q: Number.isFinite(Number(details.q)) ? Number(details.q) : atUnit(fallback).pos.q,
-      r: Number.isFinite(Number(details.r)) ? Number(details.r) : atUnit(fallback).pos.r,
+    playPvpRemoteActionCueHelper({
+      action,
+      allUnits: this.allUnits(),
+      sherman: this.mission.sherman,
+      turretAimAnim: this.turretAimAnim,
+      playAttackFireCue: (attacker, target, isPlayer, sound, report) =>
+        this.playAttackFireCue(attacker, target, isPlayer, sound, report),
+      playHighExplosiveSuppressionCue: (attacker, target, report) =>
+        this.playHighExplosiveSuppressionCue(attacker, target, report),
+      playMachineGunFireCue: (attacker, target, hit, tankMachineGun) =>
+        this.playMachineGunFireCue(attacker, target, hit, tankMachineGun),
+      recordSettledBattleAttack: (attacker, target, kind, reports) =>
+        this.recordSettledBattleAttack(attacker, target, kind, reports),
+      setInfantryVisualFacing: (attacker, targetPos) => this.setInfantryVisualFacing(attacker, targetPos),
+      redraw: () => this.redraw(),
+      spawnFloater: (q, r, text, color, opts) => this.spawnFloater(q, r, text, color, opts),
+      spawnRepairIndicator: (q, r, unit) => this.spawnRepairIndicator(q, r, unit),
+      playCommanderHatch: open => playCommanderHatch(open),
     });
-    switch (details.type) {
-      case 'main_gun': {
-        if (!details.attackerId || !details.targetId || !details.report) return;
-        const attacker = byId(details.attackerId);
-        const target = byId(details.targetId);
-        if (!attacker || !target) return;
-        const playCue = () => this.playAttackFireCue(attacker, target, false, details.attackSound ?? attacker.stats.attackSound ?? '', details.report!);
-        this.recordSettledBattleAttack(attacker, target, 'main', [details.report]);
-        if (this.turretAimAnim?.unit === attacker) {
-          const prev = this.turretAimAnim.onDone;
-          this.turretAimAnim.onDone = () => {
-            prev();
-            playCue();
-          };
-          return;
-        }
-        playCue();
-        return;
-      }
-      case 'main_gun_he': {
-        if (!details.attackerId || !details.targetId) return;
-        const attacker = byId(details.attackerId);
-        const target = byId(details.targetId);
-        if (!attacker || !target) return;
-        const playCue = () => this.playHighExplosiveSuppressionCue(attacker, target, details.heReport);
-        if (details.heReport) this.recordSettledBattleAttack(attacker, target, 'he', [details.heReport]);
-        if (this.turretAimAnim?.unit === attacker) {
-          const prev = this.turretAimAnim.onDone;
-          this.turretAimAnim.onDone = () => {
-            prev();
-            playCue();
-          };
-          return;
-        }
-        playCue();
-        return;
-      }
-      case 'machine_gun': {
-        if (!details.attackerId || !details.targetId) return;
-        const attacker = byId(details.attackerId);
-        const target = byId(details.targetId);
-        if (!attacker || !target) return;
-        const hit = details.hit === true || details.report?.hit === true;
-        this.recordSettledBattleAttack(attacker, target, 'mg', details.reports ?? [details.report ?? { hit }]);
-        if (!(isFootUnit(attacker) && attacker.kind !== 'officer' && isTankUnit(target))) {
-          this.setInfantryVisualFacing(attacker, target.pos);
-          this.redraw();
-        }
-        this.playMachineGunFireCue(attacker, target, hit, details.tankMachineGun);
-        this.spawnFloater(target.pos.q, target.pos.r, hit ? t('floater.mgHit') : t('dice.panel.outcomeMiss'),
-          hit ? new Color(255, 120, 120, 255) : new Color(220, 220, 220, 255),
-          { size: 32, dur: hit ? 1.0 : 0.9, rise: hit ? 48 : 44 });
-        return;
-      }
-      case 'ai_attack': {
-        if (!details.actorId || !details.targetId) return;
-        const attacker = byId(details.actorId);
-        const target = byId(details.targetId);
-        if (!attacker || !target) return;
-        const hit = details.effect?.hit === true;
-        this.recordSettledBattleAttack(attacker, target, 'main', [{ hit }]);
-        if (!(isFootUnit(attacker) && attacker.kind !== 'officer' && isTankUnit(target))) {
-          this.setInfantryVisualFacing(attacker, target.pos);
-          this.redraw();
-        }
-        this.playMachineGunFireCue(attacker, target, hit);
-        const effect = details.effect?.effect;
-        const text = effect === 'destroyed'
-          ? t('dmg.outcome.destroyed')
-          : effect === 'damaged'
-            ? t('dmg.outcome.damaged')
-            : t('dice.panel.outcomeMiss');
-        const color = effect === 'destroyed'
-          ? new Color(255, 100, 100, 255)
-          : effect === 'damaged'
-            ? new Color(240, 200, 100, 255)
-            : new Color(220, 220, 220, 255);
-        this.spawnFloater(target.pos.q, target.pos.r, text, color,
-          { size: effect === 'destroyed' ? 36 : 32, dur: hit ? 1.0 : 0.9, rise: hit ? 48 : 44 });
-        return;
-      }
-      case 'smoke': {
-        const p = atQr(unit);
-        this.spawnFloater(p.q, p.r, t('floater.smokeDeployed'),
-          new Color(200, 200, 220, 255), { size: 22, dur: 0.9, rise: 24 });
-        return;
-      }
-      case 'conceal': {
-        const p = atQr(unit);
-        this.spawnFloater(p.q, p.r, t('floater.concealed'),
-          new Color(160, 220, 180, 255), { size: 22, dur: 0.9, rise: 24 });
-        return;
-      }
-      case 'repair': {
-        const p = atQr(unit);
-        const component = details.repairTarget ? repairableComponentById(details.repairTarget) : null;
-        this.spawnRepairIndicator(p.q, p.r, unit);
-        this.spawnFloater(p.q, p.r, t(component?.floaterKey ?? 'floater.repair'),
-          new Color(180, 240, 160, 255), { size: 22, dur: 0.9, rise: 24 });
-        return;
-      }
-      case 'fire_suppress': {
-        const p = atQr(unit);
-        this.spawnFloater(p.q, p.r, t('floater.fireReduced'),
-          new Color(180, 240, 160, 255), { size: 22, dur: 0.9, rise: 24 });
-        return;
-      }
-      case 'hatch_close': {
-        const p = atQr(unit);
-        playCommanderHatch(false);
-        this.spawnFloater(p.q, p.r, t('floater.hatchClosedByDice'),
-          new Color(200, 220, 240, 255), { size: 22, dur: 0.9, rise: 24 });
-        return;
-      }
-      case 'hatch_toggle': {
-        playCommanderHatch(details.open === true);
-        return;
-      }
-      default:
-        return;
-    }
   }
 
   private preparePvpRemoteAnimations(oldUnits: Map<string, Unit>) {
     if (!this.mission) return;
-    const nextUnits = this.allUnits();
-    const animations: MoveAnim[] = [];
-    for (const unit of nextUnits) {
-      // Riding infantry is animated by its carrier, never as a second ground move.
-      if (unit.mountedOnUnitId) continue;
-      const old = oldUnits.get(unit.id);
-      if (!old) continue;
-      const moved = old.pos.q !== unit.pos.q || old.pos.r !== unit.pos.r;
-      const turned = old.facing !== unit.facing && old.facing !== null && unit.facing !== null;
-      if (moved && turned && isTwoHexUnit(unit)) {
-        const final = { ...unit.pos }, finalFacing = unit.facing as Direction;
-        unit.pos = { ...old.pos }; unit.facing = old.facing as Direction; unit.turretFacing = old.turretFacing;
-        animations.push({ unit, kind: 'turn', fromQ: old.pos.q, fromR: old.pos.r, toQ: final.q, toR: final.r,
-          t: 0, dur: Math.max(0.05, this.moveDuration), turnFrom: old.facing as Direction, turnTo: finalFacing });
-      } else if (moved) {
-        const final = { q: unit.pos.q, r: unit.pos.r };
-        unit.pos = { q: old.pos.q, r: old.pos.r };
-        animations.push({
-          unit,
-          kind: 'move',
-          fromQ: old.pos.q,
-          fromR: old.pos.r,
-          toQ: final.q,
-          toR: final.r,
-          t: 0,
-          dur: Math.max(0.05, this.moveDuration),
-        });
-      } else if (turned) {
-        const finalFacing = unit.facing as Direction;
-        unit.facing = old.facing as Direction;
-        unit.turretFacing = old.turretFacing;
-        animations.push({
-          unit,
-          kind: 'turn',
-          fromQ: unit.pos.q,
-          fromR: unit.pos.r,
-          toQ: unit.pos.q,
-          toR: unit.pos.r,
-          t: 0,
-          dur: Math.max(0.05, this.moveDuration),
-          turnFrom: old.facing as Direction,
-          turnTo: finalFacing,
-        });
-      } else {
-        const oldTurret = old.turretFacing ?? old.facing;
-        const nextTurret = unit.turretFacing ?? unit.facing;
-        if (oldTurret !== undefined && nextTurret !== undefined && oldTurret !== nextTurret && this.enemySupportsSplitTurret(unit)) {
-          const from = (((oldTurret % 12) + 12) % 12) as FireDirection;
-          const to = (((nextTurret % 12) + 12) % 12) as FireDirection;
-          unit.previousTurretFacing = from;
-          unit.turretFacing = from;
-          if (unit === this.mission.sherman) {
-            this.shermanTurretFacing = from;
-          } else {
-            this.enemyTurretFacing.set(unit.id, from);
-          }
-          if (!this.turretAimAnim) {
-            this.beginTurretAimAnim({
-              unit,
-              from,
-              to,
-              t: 0,
-              dur: Math.max(0.01, turretTraverseAnimationDuration(from, to, this.turretTraverseSpeedFor(unit))),
-              onDone: () => {},
-            });
-          }
-        }
-      }
-    }
+    const animations = preparePvpRemoteAnimationsHelper({
+      nextUnits: this.allUnits(),
+      oldUnits,
+      moveDuration: this.moveDuration,
+      sherman: this.mission.sherman,
+      enemySupportsSplitTurret: unit => this.enemySupportsSplitTurret(unit),
+      turretTraverseSpeedFor: unit => this.turretTraverseSpeedFor(unit),
+      setShermanTurretFacing: facing => { this.shermanTurretFacing = facing; },
+      setEnemyTurretFacing: (unitId, facing) => { this.enemyTurretFacing.set(unitId, facing); },
+      hasTurretAimAnim: () => !!this.turretAimAnim,
+      beginTurretAimAnim: anim => this.beginTurretAimAnim(anim),
+    });
     if (animations.length === 0) return;
     this.anim = animations.shift()!;
     this.animQueue = animations;
   }
 
   private factionForPvpUnit(unit: PvpBattleUnitSnapshot): Faction {
-    if (unit.ownerFactionId === 'japan') return 'japanese';
-    if (unit.ownerFactionId === 'germany') return 'german';
-    return 'german';
+    return factionForPvpUnitHelper(unit);
   }
 
   private unitFromPvpSnapshot(src: PvpBattleUnitSnapshot, faction: Faction, localSide: boolean): Unit {
-    const stats = { ...getUnitStats(src.kind, src.ownerFactionId === 'japan' ? 'pacific' : 'europe') };
-    stats.faction = faction;
-    const facing = src.facing == null ? null : (((src.facing % 6) + 6) % 6) as Direction;
-    const turretFacing = src.turretFacing == null
-      ? (facing ?? undefined)
-      : (((src.turretFacing % 12) + 12) % 12) as FireDirection;
-    const previousTurretFacing = src.previousTurretFacing == null
-      ? (facing ?? undefined)
-      : (((src.previousTurretFacing % 12) + 12) % 12) as FireDirection;
-    const diagonalGunnerSidePreference = src.diagonalGunnerSidePreference == null
-      ? undefined
-      : (((src.diagonalGunnerSidePreference % 12) + 12) % 12) as FireDirection;
-    const turretVisualTarget = src.turretVisualTarget == null
-      ? undefined
-      : { q: Number(src.turretVisualTarget.q), r: Number(src.turretVisualTarget.r) };
-    return {
-      id: src.id,
-      kind: src.kind,
-      faction,
-      sideId: localSide ? 'player' : 'enemy',
-      controller: src.role === 'protagonist'
-        ? (localSide ? 'local_player' : 'remote_player')
-        : 'ai',
-      pos: { q: Number(src.pos?.q ?? 0), r: Number(src.pos?.r ?? 0) },
-      facing,
-      turretFacing,
-      previousTurretFacing,
-      diagonalGunnerSidePreference,
-      turretVisualTarget,
-      stats,
-      damaged: !!src.damaged,
-      destroyed: !!src.destroyed,
-      fireLevel: Math.max(0, Number(src.fireLevel ?? 0)),
-      turretDamaged: !!src.turretDamaged,
-      paralyzed: !!src.paralyzed,
-      trackDamage: src.trackDamage ? { ...src.trackDamage } : undefined,
-      hidden: !!src.hidden,
-      smoked: !!src.smoked,
-      loaded: !!src.loaded,
-      loadedShell: src.loadedShell ?? (src.loaded ? 'ap' : null),
-      reloadProgress: src.reloadProgress,
-      hatchOpen: !!src.hatchOpen,
-      visionRange: Number.isFinite(Number(src.visionRange)) ? Number(src.visionRange) : stats.visionRange,
-      gunnerVisionRange: Number.isFinite(Number(src.gunnerVisionRange)) ? Number(src.gunnerVisionRange) : stats.gunnerVisionRange,
-      interiorVisionRange: Number.isFinite(Number(src.interiorVisionRange)) ? Number(src.interiorVisionRange) : stats.interiorVisionRange,
-      radioDamaged: !!src.radioDamaged,
-      crew: src.role === 'protagonist'
-        ? createTankCrew(stats, src.crew)
-        : undefined,
-      crewLevels: src.role === 'protagonist' ? normalizePlayerCrewLevels(src.crewLevels) : undefined,
-      crewSkills: src.crewSkills ? Object.fromEntries(
-        Object.entries(src.crewSkills).map(([slot, skills]) => [slot, skills?.slice()]),
-      ) : undefined,
-      ambushAttackedSinceTurnEnd: !!src.ambushAttackedSinceTurnEnd,
-      ambushReadyThisTurn: !!src.ambushReadyThisTurn,
-      ambushEnteredOrder: src.ambushEnteredOrder,
-      lockedFireTargetId: typeof src.lockedFireTargetId === 'string' ? src.lockedFireTargetId : undefined,
-      mountedOnUnitId: typeof src.mountedOnUnitId === 'string' ? src.mountedOnUnitId : undefined,
-      mountedDoubleSide: src.mountedDoubleSide === 'left' || src.mountedDoubleSide === 'right' ? src.mountedDoubleSide : undefined,
-      ambushActedThisTurn: !!src.ambushActedThisTurn,
-      unitLevel: src.role === 'support' && !isAntiTankGunKind(src.kind) ? normalizeUnitLevel(src.unitLevel) : undefined,
-      atGunCrewLevel: isAntiTankGunKind(src.kind) ? normalizeUnitLevel(src.atGunCrewLevel ?? src.unitLevel) : undefined,
-    };
+    return unitFromPvpSnapshotHelper(src, faction, localSide);
   }
 
   private snapshotUnitFromPvpUnit(unit: Unit, ownerParity: 'odd' | 'even', ownerFactionId: string, role: 'protagonist' | 'support'): PvpBattleUnitSnapshot {
-    return {
-      id: unit.id,
-      ownerParity,
-      ownerFactionId: ownerFactionId as any,
-      role,
-      kind: unit.kind,
-      pos: { q: unit.pos.q, r: unit.pos.r },
-      facing: unit.facing,
-      turretFacing: unit.turretFacing,
-      previousTurretFacing: unit.previousTurretFacing,
-      diagonalGunnerSidePreference: unit.diagonalGunnerSidePreference,
-      turretVisualTarget: unit.turretVisualTarget ? { ...unit.turretVisualTarget } : undefined,
-      destroyed: !!unit.destroyed,
-      damaged: !!unit.damaged,
-      loaded: !!unit.loaded,
-      loadedShell: unit.loadedShell ?? (unit.loaded ? 'ap' : null),
-      reloadProgress: unit.reloadProgress,
-      hatchOpen: !!unit.hatchOpen,
-      fireLevel: unit.fireLevel ?? 0,
-      turretDamaged: !!unit.turretDamaged,
-      paralyzed: !!unit.paralyzed,
-      trackDamage: unit.trackDamage ? { ...unit.trackDamage } : undefined,
-      hidden: !!unit.hidden,
-      smoked: !!unit.smoked,
-      radioDamaged: !!unit.radioDamaged,
-      visionRange: unit.visionRange ?? unit.stats.visionRange,
-      gunnerVisionRange: unit.gunnerVisionRange ?? unit.stats.gunnerVisionRange,
-      interiorVisionRange: unit.interiorVisionRange ?? unit.stats.interiorVisionRange,
-      crew: unit.crew,
-      crewLevels: role === 'protagonist' ? normalizePlayerCrewLevels(unit.crewLevels) : undefined,
-      crewSkills: unit.crewSkills ? Object.fromEntries(
-        Object.entries(unit.crewSkills).map(([slot, skills]) => [slot, skills?.slice()]),
-      ) : undefined,
-      ambushAttackedSinceTurnEnd: unit.ambushAttackedSinceTurnEnd,
-      ambushReadyThisTurn: unit.ambushReadyThisTurn,
-      ambushEnteredOrder: unit.ambushEnteredOrder,
-      lockedFireTargetId: unit.lockedFireTargetId,
-      mountedOnUnitId: unit.mountedOnUnitId,
-      mountedDoubleSide: unit.mountedDoubleSide,
-      ambushActedThisTurn: unit.ambushActedThisTurn,
-      unitLevel: role === 'support' && !isAntiTankGunUnit(unit) ? unitLevelOf(unit) : undefined,
-      atGunCrewLevel: isAntiTankGunUnit(unit) ? unitLevelOf(unit) : undefined,
-    };
+    return snapshotUnitFromPvpUnitHelper(unit, ownerParity, ownerFactionId, role);
   }
 
   private collectPvpBattleUnitsForSubmit(): PvpBattleUnitSnapshot[] {
@@ -4500,6 +3878,7 @@ export class BattleScene extends Component {
     this.resetCampaignUpgradeRuntime();
 
     const resumed = GameSession.campaignResume;
+    this.upgradeTrial = resumed ? savedUpgradeTrial(resumed) : GameSession.roadChallenge ? null : campaignUpgradeTrial();
     if (resumed) {
       this.campaignRuntime = resumed.runtime;
       this.activeCampaignSegmentIndex = resumed.segmentIndex;
@@ -4509,7 +3888,7 @@ export class BattleScene extends Component {
       this.campaignUpgradeIds = [...resumed.upgradeIds];
       this.campaignUpgradeChosenSegments = new Set(resumed.chosenSegments);
       this.missionSource = resumed.save.missionSource ?? { type: 'resource', missionPath: '' };
-      this.turnEndEventProvider = resumed.packages
+      this.turnEndEventProvider = resumed.runtime.junction || resumed.runtime.normandy ? createCustomTurnEndEventProvider([]) : resumed.packages
         ? createCustomTurnEndEventProvider(resumed.packages.flatMap(pkg => pkg.turnEndEvents))
         : OfficialTurnEndEventProvider;
       this.loadAndDraw(resumed.mission);
@@ -4519,21 +3898,41 @@ export class BattleScene extends Component {
         this.flashBattleSettingsHint(t('battle.load.fail', { reason: result.reason ?? '' }));
         return;
       }
+      const road = resumed.runtime.normandy?.standard;
+      if (road) roadEvent(road, 'resumes');
+      if (road?.pending) {
+        this.resetTurnReport(resumed.save);
+        GameSession.clearResumeFlag();
+        this.restoreAppliedSave(result, true);
+        return;
+      }
       this.restoreAppliedSave(result, true);
+      if ((resumed.runtime.junction || resumed.runtime.normandy) && resumed.save.rngState != null) this.rng = new RNG(resumed.save.rngState);
       this.retainedCampaignAttackDiePip = resumed.retainedAttackDiePip ?? null;
       if (resumed.paralyzedProtectionAvailable !== undefined) this.mission!.sherman.campaignParalyzedProtectionAvailable = resumed.paralyzedProtectionAvailable;
       if (resumed.commanderShieldAvailable !== undefined) this.mission!.sherman.campaignCommanderShieldAvailable = resumed.commanderShieldAvailable;
+      this.resetTurnReport(resumed.save);
       this.applyCampaignSegmentView(resumed.segmentIndex);
       if (resumed.checkpoint) writeCampaignCheckpoint(resumed.checkpoint);
       this.refreshCampaignUpgradeStatusSlots();
+      this.startPlaytest('continue');
       GameSession.clearResumeFlag();
+      if (resumed.runtime.junction?.selected && resumed.segmentIndex === 0) {
+        // The exit was committed before the animation. Resume at its completion, never at the fork.
+        this.mission!.playerTankEvacuated = this.mission!.shermanEvacuated = true;
+        this.outcome = this.computeOutcome();
+        this.updateOutcomeOverlay();
+        return;
+      }
       this.openCampaignUpgradeChoiceForCurrentSegment();
       return;
     }
 
     const loaded: MissionData[] = [];
     const finishLoading = (eventProvider: TurnEndEventProvider) => {
-      this.campaignRuntime = stitchCampaignMissions(campaign, loaded);
+      this.campaignRuntime = campaign.id === STANDARD_ID ? buildStandard(campaign, undefined, GameSession.roadChallenge)
+        : campaign.id === NORMANDY_ID ? buildNormandy(campaign)
+        : campaign.id === JUNCTION_ID ? buildJunctionCampaign(campaign) : stitchCampaignMissions(campaign, loaded);
       this.activeCampaignSegmentIndex = 0;
       this.campaignViewSegmentIndexOverride = null;
       this.campaignTransitionActive = false;
@@ -4545,6 +3944,7 @@ export class BattleScene extends Component {
       this.openCampaignUpgradeChoiceForCurrentSegment();
     };
 
+    if (campaign.id === JUNCTION_ID || campaign.id === NORMANDY_ID || campaign.id === STANDARD_ID) { finishLoading(createCustomTurnEndEventProvider([])); return; }
     const generatedPackages = GameSession.selectedCampaignPackages;
     if (generatedPackages) {
       if (generatedPackages.length !== campaign.segments.length) {
@@ -4608,21 +4008,84 @@ export class BattleScene extends Component {
 
   private canAdvanceCampaignSegment(): boolean {
     return !!this.campaignRuntime
+      && (!this.campaignRuntime.junction || !!this.campaignRuntime.junction.selected)
       && this.outcome === 'victory'
       && !this.campaignTransitionActive
       && this.activeCampaignSegmentIndex < this.campaignRuntime.segments.length - 1;
   }
 
+  private saveStandardTransition() {
+    const data = this.captureBattleSnapshot();
+    data.rngState = this.rng.getState();
+    if (!this.persistCurrentSnapshot(data, { silent: true })) this.flashBattleSettingsHint(t('battle.save.fail'));
+  }
+
+  private openStandardFork(second: boolean) {
+    const runtime = this.campaignRuntime!, state = runtime.normandy!, run = state.standard!;
+    const en = getLang() === 'en';
+    const leave = () => { this.closeBattleModal(); this.onBackToMenu(); };
+    const { panel } = this.openBattleModal(en ? 'Choose the next route' : '选择下一战路线', 912, 486, leave);
+    const root = this.battleModalRoot;
+    const line = (s: string, y: number, color = HUD_TEXT_COLOR) => {
+      const l = this.makeBattleModalLabel(panel, s, 0, y, 830, 36, 20, color);
+      l.enableWrapText = false; l.overflow = Label.Overflow.SHRINK;
+    };
+    line(en ? 'Choose one route. The other is skipped. Each star grants one supply.'
+      : '只参加选中的一战。通关获得 1 物资，每颗星额外获得 1 物资。', 128);
+    (second ? ['rescue', 'relay'] : ['crossing', 'heights']).forEach((id, i) => {
+      const choose = () => {
+        if (!root || this.battleModalRoot !== root || !run.pending || this.campaignRuntime !== runtime) return;
+        if (second) run.special = !!i;
+        else run.hard = !!i;
+        run.pending = false;
+        this.campaignRuntime = buildStandard(runtime.campaign, state);
+        this.closeBattleModal();
+        this.advanceCampaignSegment();
+      };
+      const btn = this.makeBattleRectButton(panel, 0, 52 - i * 110, 800, 94, MILITARY_UI.button, choose);
+      btn.node.name = 'Route_' + id;
+      const header = this.makeBattleModalLabel(btn.node, roadText(id, en), 0, 18, 754, 36, 23, DIE_FACE_SELECTED);
+      const description = this.makeBattleModalLabel(btn.node, roadText(id, en, true), 0, -19, 754, 34, 19, HUD_TEXT_COLOR);
+      this.mirrorBattleModalButtonLabel(header, choose);
+      this.mirrorBattleModalButtonLabel(description, choose);
+    });
+    line(en ? 'Select to commit. Close to save and return to menu.' : '点击路线即确认。关闭可保存并返回主菜单。', -166, DIE_FACE_SELECTED);
+  }
+
   private advanceCampaignSegment() {
     if (!this.campaignRuntime || !this.mission) return;
     const previousIndex = this.activeCampaignSegmentIndex;
+    const junction = this.campaignRuntime.junction;
+    if (junction && !junction.selected) return;
+    if (junction && previousIndex === 1) junction.stars ??= this.mission.areaProgress?.awarded ?? 0;
     const nextIndex = this.activeCampaignSegmentIndex + 1;
     const nextTemplate = this.campaignRuntime.segmentMissionData[nextIndex];
     if (!nextTemplate) return;
+    const normandy = this.campaignRuntime.normandy;
+    if (normandy) {
+      const road = normandy.standard;
+      if (road) {
+        if (road.stages.length !== previousIndex || this.mission.areaProgress?.awarded == null) return;
+        if ((previousIndex === 0 && road.hard == null) || (previousIndex === 2 && road.special == null)) {
+          if (!this.battleModalRoot) {
+            road.pending = true;
+            this.saveStandardTransition();
+            this.openStandardFork(previousIndex === 2);
+          }
+          return;
+        }
+        roadProgress(nextIndex);
+        road.stages.push(stageResult(this.mission, this.turn, this.campaignCrew, this.turnReport?.entries ?? [],
+          this.campaignUpgradeIds[previousIndex], true));
+        normandy.stars.push(this.mission.areaProgress.awarded);
+      } else settleNormandy(normandy, previousIndex, this.mission.areaProgress, this.upgradeTrial);
+      if (normandy.stars.length !== nextIndex) return;
+    }
 
     const carriedSherman = this.currentShermanCampaignPlacement();
+    let revived: string | null | undefined;
     if (carriedSherman && this.campaignUpgradeActive('emergency_medical_kit')) {
-      reviveFirstCampaignCrewMember(carriedSherman);
+      revived = reviveFirstCampaignCrewMember({ crew: carriedSherman.crew, stats: this.mission.sherman.stats });
     }
     const nextData = this.cloneMissionData(nextTemplate);
     if (carriedSherman) {
@@ -4634,40 +4097,45 @@ export class BattleScene extends Component {
 
     this.activeCampaignSegmentIndex = nextIndex;
     this.retainedCampaignAttackDiePip = null;
+    this.retainedAttackRollId = undefined;
+    this.chosenReserve = undefined;
     this.campaignTransitionActive = true;
     this.campaignViewSegmentIndexOverride = previousIndex;
-    this.loadAndDraw(nextData, { preservePlayerReload: true });
+    this.loadAndDraw(nextData, { preservePlayerReload: true, playtestStart: 'next_segment' });
+    if (normandy?.standard) this.saveStandardTransition();
+    if (revived !== undefined) this.playtest?.upgrade(this.playtestMoment(), 'emergency_medical_kit',
+      'revive', 1, Number(!!revived), revived ?? '', !!revived);
     this.campaignViewSegmentIndexOverride = null;
     this.battleLogI18n('battleLog.campaign.advance', { segment: nextIndex + 1 });
     this.startCampaignPanToSegment(nextIndex);
   }
 
   /** Save the start state of the newly entered campaign segment in its own slot. */
+  private get roadPractice() {
+    const id = this.campaignRuntime?.normandy?.standard?.challenge;
+    return id && roadChallenges[id];
+  }
+
   private writeCampaignSegmentCheckpoint() {
+    if (this.roadPractice) return;
     if (!this.campaignRuntime || !this.mission) return;
-    const save = captureSave({
-      gameMode: GameSession.gameMode,
-      missionId: this.missionId,
-      mission: this.mission,
-      turn: this.turn,
-      phase: this.phase === 'player' ? 'player' : 'enemy',
-      movesLeft: this.movementDone ? 0 : 2,
-      attacksLeft: this.attackDone ? 0 : 1,
-      miscDone: this.miscDone,
-      playerStep: this.playerStep as SavePlayerStep,
-      hatchChangedThisTurn: this.hatchChangedThisTurn,
-      phaseDice: this.phaseDice.map(s => ({ pip: s.pip, used: s.used, type: s.type })),
-      attackPositionMemory: this.attackPositionMemory,
-      missionSource: this.missionSource,
-    });
+    const save = this.captureBattleSnapshot();
+    const preset = this.campaignRuntime.junction ?? this.campaignRuntime.normandy;
+    if (preset) save.rngState = this.rng.getState();
     try {
       writeCampaignCheckpoint({
+        route: this.campaignRuntime.junction?.selected,
+        routeSeed: preset?.seed,
         campaignId: this.campaignRuntime.campaign.id,
         segmentIndex: this.activeCampaignSegmentIndex,
         save,
       });
       this.battleLog(`[Campaign] 已保存第 ${this.activeCampaignSegmentIndex + 1} 小关检查点`);
-      this.writeCurrentSave({ silent: true });
+      // Terrain loading and the turn banner can outlast the upgrade picker. The checkpoint
+      // is already stable, so publish that exact snapshot even while the UI is busy.
+      if (preset || this.campaignCrew) {
+        if (!this.persistCurrentSnapshot(save, { silent: true })) this.flashBattleSettingsHint(t('battle.save.fail'));
+      } else this.writeCurrentSave({ silent: true });
     } catch (e) {
       console.error('[Campaign] 写入小关检查点失败:', e);
     }
@@ -4693,12 +4161,7 @@ export class BattleScene extends Component {
       && campaignUpgradeDefinition('improved_transmission').movementDiceCanReverseDirection;
   }
 
-  private campaignMainGunHitThresholdModifier(): number {
-    return this.selectedGunHitThresholdModifier
-      + campaignUpgradeHitThresholdModifier(this.campaignUpgradeIds);
-  }
-
-  /** 玩家主炮的命中修正逐项展示；总和与 campaignMainGunHitThresholdModifier + 伏击一致。 */
+  /** Named modifiers also supply the total used by the resolver. */
   private playerMainGunHitThresholdModifierDetails() {
     const details: Array<{ labelKey: string; value: number }> = [];
     if (this.selectedGunHitThresholdModifier) {
@@ -4721,6 +4184,10 @@ export class BattleScene extends Component {
   }
 
   private resetCampaignUpgradeRuntime() {
+    this.practiceResult = undefined;
+    this.upgradeTrial = null;
+    this.pairedRefundUsedTurn = 0;
+    this.adjacentMoveUsedTurn = 0;
     this.closeCampaignUpgradeDetail();
     if (this.campaignUpgradeChoiceRoot?.isValid) this.campaignUpgradeChoiceRoot.destroy();
     this.campaignUpgradeChoiceRoot = null;
@@ -4730,6 +4197,8 @@ export class BattleScene extends Component {
     this.campaignUpgradeChosenSegments.clear();
     this.campaignUpgradeSelectedIndex = 1;
     this.retainedCampaignAttackDiePip = null;
+    this.retainedAttackRollId = undefined;
+    this.chosenReserve = undefined;
     this.refreshCampaignUpgradeStatusSlots();
   }
 
@@ -4738,13 +4207,50 @@ export class BattleScene extends Component {
     if (this.campaignUpgradeChosenSegments.has(this.activeCampaignSegmentIndex)) return;
     if (this.campaignUpgradeChoiceRoot?.isValid) return;
     this.closeCampaignUpgradeDetail();
-    this.campaignUpgradeCandidates = drawCampaignUpgradeCandidates(this.rng, this.campaignUpgradeIds, 3);
+    const road = this.campaignRuntime.normandy?.standard;
+    if (road && !road.opening && this.activeCampaignSegmentIndex === 0 && !this.upgradeTrial
+      && this.campaignCrew && !this.campaignUpgradeIds.length) {
+      this.buildCampaignUpgradeChoiceUI(true);
+      return;
+    }
+    const trial = this.upgradeTrial?.mode === 'assigned' && this.activeCampaignSegmentIndex !== 0 ? null : this.upgradeTrial;
+    const offerRng = this.campaignRuntime.junction
+      ? new RNG(this.campaignRuntime.junction.seed + this.activeCampaignSegmentIndex) : this.rng;
+    this.campaignUpgradeCandidates = this.campaignRuntime.normandy
+      ? normandyOffer(this.campaignRuntime.normandy, this.activeCampaignSegmentIndex, this.campaignUpgradeIds, trial)
+      : drawCampaignUpgradeCandidates(offerRng, this.campaignUpgradeIds, 3, trial);
     if (this.campaignUpgradeCandidates.length === 0) return;
-    this.campaignUpgradeSelectedIndex = Math.min(1, this.campaignUpgradeCandidates.length - 1);
+    this.campaignUpgradeSelectedIndex = this.campaignRuntime.normandy?.swappedSlot
+      ?? Math.min(1, this.campaignUpgradeCandidates.length - 1);
+    this.campaignUpgradeCardTapped = false;
+    this.playtest?.add('upgrade_offer', this.playtestMoment(), {
+      offered: this.campaignUpgradeCandidates.join(', '), defaultPosition: this.campaignUpgradeSelectedIndex + 1,
+      assigned: trial?.mode === 'assigned',
+    });
     this.buildCampaignUpgradeChoiceUI();
   }
 
-  private buildCampaignUpgradeChoiceUI() {
+  private swapNormandyCard() {
+    const state = this.campaignRuntime?.normandy;
+    const slot = this.campaignUpgradeSelectedIndex;
+    if (!state?.swapEarned || state.swappedSlot != null || this.activeCampaignSegmentIndex !== 2
+      || !this.campaignUpgradeChoiceRoot || this.campaignUpgradeChosenSegments.has(2) || !this.campaignUpgradeCandidates[slot]
+      || !this.mission || this.upgradeTrial?.mode === 'pool') return;
+    state.swappedSlot = slot;
+    const save = this.captureBattleSnapshot();
+    save.rngState = this.rng.getState();
+    if (!this.persistCurrentSnapshot(save, { silent: true })) {
+      delete state.swappedSlot;
+      this.flashBattleSettingsHint(t('battle.save.fail'));
+      return;
+    }
+    this.campaignUpgradeChoiceRoot.destroy();
+    this.campaignUpgradeChoiceRoot = null;
+    this.openCampaignUpgradeChoiceForCurrentSegment();
+    this.selectCampaignUpgradeCandidate(slot);
+  }
+
+  private buildCampaignUpgradeChoiceUI(selectCrew = false) {
     if (!this.campaignRuntime) return;
     const root = new Node('CampaignUpgradeChoice');
     root.layer = this.node.layer;
@@ -4757,7 +4263,7 @@ export class BattleScene extends Component {
     const { node: backdrop } = createAdaptiveFullscreenMask(
       root,
       'Backdrop',
-      new Color(5, 8, 5, 205),
+      new Color(5, 8, 5, this.campaignRuntime.normandy ? 255 : 205),
       UI_ROOT_SCALE,
     );
     backdrop.on(Node.EventType.TOUCH_END, (event: EventTouch) => { event.propagationStopped = true; }, this);
@@ -4773,6 +4279,31 @@ export class BattleScene extends Component {
     panel.on(Node.EventType.TOUCH_END, (event: EventTouch) => { event.propagationStopped = true; }, this);
     root.addChild(panel);
 
+    const state = this.campaignRuntime.normandy;
+    const book = this.campaignCrew;
+    if (selectCrew && state?.standard && book) {
+      const best = this.roadPractice ? 5 : roadProgress();
+      const run = state.standard;
+      mountOpeningRoster(panel, book, state.seed, best, (id, focus) => {
+        if (root !== this.campaignUpgradeChoiceRoot || !this.mission || book !== this.campaignCrew
+          || run.opening || roadOpening(id).cleared > best) return;
+        // TurnReport holds the archive by reference.
+        Object.assign(book, previewOpening(book, id, state.seed, focus, !!this.roadPractice));
+        run.opening = id;
+        syncCrewLevels(book, this.mission.sherman);
+        if (!this.roadPractice) {
+          const snapshot = this.captureBattleSnapshot();
+          snapshot.rngState = this.rng.getState();
+          if (!this.persistCurrentSnapshot(snapshot, { silent: true })) this.flashBattleSettingsHint(t('battle.save.fail'));
+        }
+        root.active = false;
+        root.destroy();
+        this.campaignUpgradeChoiceRoot = null;
+        this.openCampaignUpgradeChoiceForCurrentSegment();
+      }, run.challenge);
+      return;
+    }
+
     const plaque = new Node('TitlePlaque');
     plaque.layer = this.node.layer;
     plaque.addComponent(UITransform).setContentSize(550, 88);
@@ -4785,20 +4316,46 @@ export class BattleScene extends Component {
     titleLabel.enableOutline = true;
     titleLabel.outlineColor = new Color(25, 25, 18, 255);
     titleLabel.outlineWidth = 2;
-    this.makeBattleModalLabel(panel, t('campaignUpgrade.selectSubtitle'), 0, panelH / 2 - 116,
-      panelW - 300, 34, 21, new Color(201, 188, 143, 255));
+    const assigned = this.upgradeTrial?.mode === 'assigned' && this.activeCampaignSegmentIndex === 0;
+    const subtitle = assigned ? t('trial.fixed', { name: t(campaignUpgradeDefinition(this.upgradeTrial!.id).nameKey) })
+      : t('campaignUpgrade.selectSubtitle');
+    const demo = this.campaignRuntime.normandy;
+    const en = getLang() === 'en';
+    const run = demo?.standard;
+    const openingHeader = run && this.campaignCrew?.background && this.activeCampaignSegmentIndex === 0
+      ? { x: panelW / 2 - 157, buttonY: panelH / 2 - 37, width: 254, height: 46,
+          infoY: panelH / 2 - 76, captionY: panelH / 2 - 108 } : undefined;
+    if (openingHeader) {
+      const { x, buttonY, width, infoY } = openingHeader;
+      const current = roadOpening(run.opening);
+      this.makeBattleModalLabel(panel, en ? current.en : current.zh, -x, buttonY, width, 42, 23, DIE_FACE_SELECTED);
+      this.makeBattleModalLabel(panel, en ? 'Choose 1 of ' + this.campaignUpgradeCandidates.length
+        : '随机强化 · ' + (this.campaignUpgradeCandidates.length === 2 ? '二选一' : '三选一'), -x, infoY, width, 24, 17, HUD_TEXT_COLOR);
+    }
+    const intel = this.roadPractice ? this.roadPractice.task[en ? 1 : 0] : demo?.standard ? roadText(this.mission!.data.id, en, true)
+      : demo ? normandySubtitle(demo, this.activeCampaignSegmentIndex, en) : '';
+    if (demo?.swapEarned && this.activeCampaignSegmentIndex === 2 && demo.swappedSlot == null && this.upgradeTrial?.mode !== 'pool') {
+      const swap = () => this.swapNormandyCard();
+      const btn = this.makeBattleRectButton(panel, panelW / 2 - 155, panelH / 2 - 110, 246, 42, PHASE_BTN_MOVE, swap);
+      btn.node.name = 'NormandySwap';
+      const label = this.makeBattleModalLabel(btn.node, en ? 'Replace selected · 1' : '更换选中项 · 1 次', 0, 0, 228, 36, 19, HUD_TEXT_COLOR);
+      this.mirrorBattleModalButtonLabel(label, swap);
+    }
+    this.makeBattleModalLabel(panel, intel || subtitle, 0, openingHeader ? openingHeader.captionY : panelH / 2 - 116,
+      openingHeader ? 550 : demo ? 610 : panelW - 300, openingHeader ? 22 : 34, intel ? 17 : 21, new Color(201, 188, 143, 255));
     this.makeBattleModalLabel(panel, t('campaignUpgrade.progress', {
       current: this.activeCampaignSegmentIndex + 1,
       total: this.campaignRuntime.segments.length,
-    }), panelW / 2 - 112, panelH / 2 - 66, 190, 38, 23, new Color(224, 198, 116, 255));
+    }), openingHeader?.x ?? panelW / 2 - 112, openingHeader?.captionY ?? panelH / 2 - 66,
+      190, openingHeader ? 22 : 38, openingHeader ? 17 : 23, new Color(224, 198, 116, 255));
 
     const cardW = Math.min(340, (panelW - 120) / 3);
     const cardH = 410;
     const gap = 25;
-    const cardY = -4;
+    const cardY = openingHeader ? -12 : -4;
     this.campaignUpgradeChoiceCards = [];
     this.campaignUpgradeCandidates.forEach((id, index) => {
-      const x = (index - 1) * (cardW + gap);
+      const x = (index - (this.campaignUpgradeCandidates.length - 1) / 2) * (cardW + gap);
       const refs = this.buildCampaignUpgradeCard(
         panel,
         campaignUpgradeDefinition(id),
@@ -4824,9 +4381,10 @@ export class BattleScene extends Component {
     panel.addChild(footer);
     this.makeBattleModalLabel(footer, t('campaignUpgrade.acquiredTitle'), -panelW / 2 + 132,
       0, 190, 40, 22, new Color(215, 198, 145, 255));
-    for (let i = 0; i < 3; i++) {
+    const longRun = !!this.campaignRuntime.normandy?.standard;
+    for (let i = 0; i < (longRun ? 5 : 3); i++) {
       const id = this.campaignUpgradeIds[i];
-      this.buildCampaignUpgradeCompactSlot(footer, id, -panelW / 2 + 258 + i * 70, 0, 60, 58);
+      this.buildCampaignUpgradeCompactSlot(footer, id, -panelW / 2 + (longRun ? 239 + i * 48 : 258 + i * 70), 0, longRun ? 44 : 60, longRun ? 44 : 58);
     }
     const confirm = this.makeBattleRectButton(
       footer,
@@ -4841,65 +4399,23 @@ export class BattleScene extends Component {
     const confirmLabel = this.makeBattleModalLabel(confirm.node, t('campaignUpgrade.confirm'), 0, 0,
       224, 50, 25, HUD_TEXT_COLOR);
     this.mirrorBattleModalButtonLabel(confirmLabel, () => this.confirmCampaignUpgradeChoice());
+    if (this.campaignCrew) mountCrewBriefing(panel, footer, this.campaignCrew, slot => this.openCrewFiles(slot), openingHeader);
   }
 
   private drawCampaignUpgradePanel(g: Graphics, w: number, h: number) {
-    g.fillColor = new Color(20, 25, 19, 252);
-    g.strokeColor = new Color(137, 123, 78, 255);
-    g.lineWidth = 3;
-    g.rect(-w / 2, -h / 2, w, h); g.fill(); g.stroke();
-    g.strokeColor = new Color(212, 190, 120, 170);
-    g.lineWidth = 1;
-    g.rect(-w / 2 + 8, -h / 2 + 8, w - 16, h - 16); g.stroke();
-    g.strokeColor = new Color(64, 67, 48, 255);
-    g.rect(-w / 2 + 15, -h / 2 + 15, w - 30, h - 30); g.stroke();
-    g.fillColor = new Color(184, 159, 88, 255);
-    for (const [x, y] of [[-w / 2 + 18, -h / 2 + 18], [w / 2 - 18, -h / 2 + 18],
-      [-w / 2 + 18, h / 2 - 18], [w / 2 - 18, h / 2 - 18]]) {
-      g.circle(x, y, 4); g.fill();
-    }
+    drawCampaignUpgradePanelVector(g, w, h);
   }
 
   private drawCampaignUpgradePlaque(g: Graphics, w: number, h: number) {
-    g.fillColor = new Color(42, 43, 32, 255);
-    g.strokeColor = new Color(126, 112, 70, 255);
-    g.lineWidth = 3;
-    g.moveTo(-w / 2 + 26, -h / 2); g.lineTo(w / 2 - 26, -h / 2);
-    g.lineTo(w / 2, -h / 2 + 22); g.lineTo(w / 2, h / 2 - 22);
-    g.lineTo(w / 2 - 26, h / 2); g.lineTo(-w / 2 + 26, h / 2);
-    g.lineTo(-w / 2, h / 2 - 22); g.lineTo(-w / 2, -h / 2 + 22); g.close();
-    g.fill(); g.stroke();
-    g.strokeColor = new Color(211, 185, 105, 125);
-    g.lineWidth = 1;
-    g.rect(-w / 2 + 12, -h / 2 + 10, w - 24, h - 20); g.stroke();
-    g.fillColor = new Color(188, 160, 82, 255);
-    g.circle(-w / 2 + 20, 0, 4); g.circle(w / 2 - 20, 0, 4); g.fill();
+    drawCampaignUpgradePlaqueVector(g, w, h);
   }
 
   private drawCampaignUpgradeFooter(g: Graphics, w: number, h: number) {
-    g.fillColor = new Color(33, 35, 27, 255);
-    g.strokeColor = new Color(112, 101, 67, 255);
-    g.lineWidth = 2;
-    g.rect(-w / 2, -h / 2, w, h); g.fill(); g.stroke();
-    g.strokeColor = new Color(190, 168, 101, 90);
-    g.lineWidth = 1;
-    g.moveTo(-w / 2 + 12, h / 2 - 8); g.lineTo(w / 2 - 12, h / 2 - 8); g.stroke();
-    g.moveTo(330, -h / 2 + 14); g.lineTo(330, h / 2 - 14); g.stroke();
+    drawCampaignUpgradeFooterVector(g, w, h);
   }
 
   private redrawCampaignUpgradeConfirmButton(node: Node, w: number, h: number) {
-    const g = node.getComponent(Graphics);
-    if (!g) return;
-    g.clear();
-    g.fillColor = new Color(125, 91, 39, 255);
-    g.strokeColor = new Color(224, 192, 105, 255);
-    g.lineWidth = 3;
-    g.rect(-w / 2, -h / 2, w, h); g.fill(); g.stroke();
-    g.strokeColor = new Color(245, 221, 150, 150);
-    g.lineWidth = 1;
-    g.rect(-w / 2 + 7, -h / 2 + 7, w - 14, h - 14); g.stroke();
-    g.fillColor = new Color(236, 205, 116, 255);
-    g.circle(-w / 2 + 12, 0, 3); g.circle(w / 2 - 12, 0, 3); g.fill();
+    redrawCampaignUpgradeConfirmButtonVector(node, w, h);
   }
 
   /** 详情页关闭按钮不使用 drawFieldPanel，避免其深色内框在红色按钮上形成黑线。 */
@@ -4944,62 +4460,8 @@ export class BattleScene extends Component {
     card.setPosition(x, y, 0);
     const frame = card.addComponent(Graphics);
     const redraw = (isSelected: boolean) => {
-      frame.clear();
-      if (visualStyle === 'transparent-detail') {
-        // 选择页和详情页共用透明展示框；选中项只增强金色轮廓，不增加底色。
-        if (isSelected) {
-          frame.strokeColor = new Color(255, 190, 42, 70);
-          frame.lineWidth = 12;
-          frame.rect(-w / 2 - 3, -h / 2 - 3, w + 6, h + 6); frame.stroke();
-        }
-        frame.strokeColor = isSelected
-          ? new Color(245, 184, 44, 255)
-          : new Color(218, 195, 124, 190);
-        frame.lineWidth = isSelected ? 4 : 2;
-        frame.rect(-w / 2 + 1, -h / 2 + 1, w - 2, h - 2); frame.stroke();
-        frame.strokeColor = new Color(235, 214, 151, 95);
-        frame.lineWidth = 1;
-        frame.rect(-w / 2 + 10, -h / 2 + 10, w - 20, h - 20); frame.stroke();
-        const dividerY = -h * 0.105;
-        frame.moveTo(-w / 2 + 28, dividerY); frame.lineTo(-18, dividerY);
-        frame.moveTo(18, dividerY); frame.lineTo(w / 2 - 28, dividerY); frame.stroke();
-        frame.fillColor = new Color(230, 205, 128, 220);
-        frame.moveTo(0, dividerY + 9); frame.lineTo(5, dividerY + 3); frame.lineTo(12, dividerY + 3);
-        frame.lineTo(7, dividerY - 2); frame.lineTo(9, dividerY - 10); frame.lineTo(0, dividerY - 5);
-        frame.lineTo(-9, dividerY - 10); frame.lineTo(-7, dividerY - 2); frame.lineTo(-12, dividerY + 3);
-        frame.lineTo(-5, dividerY + 3); frame.close(); frame.fill();
-        return;
-      }
-      if (isSelected) {
-        frame.strokeColor = new Color(255, 190, 42, 70);
-        frame.lineWidth = 12;
-        frame.rect(-w / 2 - 3, -h / 2 - 3, w + 6, h + 6); frame.stroke();
-      }
-      frame.fillColor = new Color(48, 45, 33, 255);
-      frame.rect(-w / 2 - 5, -h / 2 - 6, w + 10, h + 10); frame.fill();
-      frame.fillColor = new Color(218, 204, 158, 255);
-      frame.rect(-w / 2, -h / 2, w, h); frame.fill();
-      frame.fillColor = new Color(236, 224, 184, 65);
-      frame.rect(-w / 2 + 10, -h / 2 + 10, w - 20, h - 20); frame.fill();
-      frame.strokeColor = isSelected ? new Color(245, 184, 44, 255) : new Color(99, 83, 47, 255);
-      frame.lineWidth = isSelected ? 5 : 3;
-      frame.rect(-w / 2 + 1, -h / 2 + 1, w - 2, h - 2); frame.stroke();
-      frame.strokeColor = new Color(91, 76, 42, 210);
-      frame.lineWidth = 1;
-      frame.rect(-w / 2 + 10, -h / 2 + 10, w - 20, h - 20); frame.stroke();
-      const dividerY = -h * 0.105;
-      frame.moveTo(-w / 2 + 28, dividerY); frame.lineTo(-18, dividerY); frame.stroke();
-      frame.moveTo(18, dividerY); frame.lineTo(w / 2 - 28, dividerY); frame.stroke();
-      frame.fillColor = new Color(97, 80, 40, 255);
-      frame.moveTo(0, dividerY + 9); frame.lineTo(5, dividerY + 3); frame.lineTo(12, dividerY + 3);
-      frame.lineTo(7, dividerY - 2); frame.lineTo(9, dividerY - 10); frame.lineTo(0, dividerY - 5);
-      frame.lineTo(-9, dividerY - 10); frame.lineTo(-7, dividerY - 2); frame.lineTo(-12, dividerY + 3);
-      frame.lineTo(-5, dividerY + 3); frame.close(); frame.fill();
-      frame.fillColor = new Color(103, 87, 50, 255);
-      for (const [rx, ry] of [[-w / 2 + 17, -h / 2 + 17], [w / 2 - 17, -h / 2 + 17],
-        [-w / 2 + 17, h / 2 - 17], [w / 2 - 17, h / 2 - 17]]) {
-        frame.circle(rx, ry, 3); frame.fill();
-      }
+      // 选择页和详情页共用透明展示框；选中项只增强金色轮廓，不增加底色。
+      drawCampaignUpgradeCardFrameVector(frame, w, h, isSelected, visualStyle);
     };
     redraw(selected);
     parent.addChild(card);
@@ -5153,6 +4615,7 @@ export class BattleScene extends Component {
     fallback.addComponent(UITransform).setContentSize(size, size);
     this.drawCampaignUpgradeIcon(fallback.addComponent(Graphics), id, size * 0.34);
     root.addChild(fallback);
+    if (id === 'adjacent_move' || id === 'paired_refund' || id === 'chosen_reserve') return root;
 
     if (id === 'hvap') {
       this.loadCampaignUpgradeHvapIcon((frame) => {
@@ -5177,74 +4640,59 @@ export class BattleScene extends Component {
   }
 
   private drawCampaignUpgradeIcon(g: Graphics, id: CampaignUpgradeId, r: number) {
-    const dark = new Color(54, 53, 42, 255);
-    const mid = new Color(100, 96, 70, 255);
-    g.strokeColor = dark;
-    g.fillColor = mid;
-    g.lineWidth = Math.max(3, r * 0.07);
-    if (id === 'commander_cupola') {
-      g.circle(0, -r * 0.15, r * 0.62); g.stroke();
-      g.rect(-r * 0.20, r * 0.08, r * 0.40, r * 0.62); g.fill(); g.stroke();
-      g.rect(-r * 0.62, r * 0.42, r * 1.24, r * 0.34); g.fill(); g.stroke();
-    } else if (id === 'improved_optics') {
-      g.circle(0, 0, r * 0.74); g.stroke();
-      g.circle(0, 0, r * 0.24); g.stroke();
-      g.moveTo(-r, 0); g.lineTo(r, 0); g.moveTo(0, -r); g.lineTo(0, r); g.stroke();
-    } else if (id === 'wet_ammo_rack') {
-      g.rect(-r * 0.80, -r * 0.70, r * 1.60, r * 1.40); g.stroke();
-      for (let i = -2; i <= 2; i++) { g.rect(i * r * 0.27 - r * 0.08, -r * 0.52, r * 0.16, r * 1.04); g.fill(); }
-    } else if (id === 'spall_liner') {
-      g.moveTo(0, r); g.lineTo(r * 0.78, r * 0.48); g.lineTo(r * 0.60, -r * 0.58);
-      g.lineTo(0, -r); g.lineTo(-r * 0.60, -r * 0.58); g.lineTo(-r * 0.78, r * 0.48); g.close(); g.stroke();
-      g.moveTo(-r * 0.45, 0); g.lineTo(r * 0.45, 0); g.stroke();
-    } else if (id === 'automatic_extinguisher') {
-      g.roundRect(-r * 0.42, -r * 0.72, r * 0.84, r * 1.35, r * 0.18); g.fill(); g.stroke();
-      g.rect(-r * 0.18, r * 0.63, r * 0.36, r * 0.25); g.fill();
-      g.moveTo(r * 0.18, r * 0.78); g.lineTo(r * 0.72, r * 0.62); g.lineTo(r * 0.82, r * 0.22); g.stroke();
-    } else if (id === 'side_skirts') {
-      g.rect(-r * 0.95, -r * 0.52, r * 1.90, r * 1.04); g.stroke();
-      for (let i = -2; i <= 2; i++) { g.moveTo(i * r * 0.36, -r * 0.50); g.lineTo(i * r * 0.36, r * 0.50); }
-      g.stroke();
-    } else if (id === 'wide_tracks') {
-      g.roundRect(-r, -r * 0.58, r * 2, r * 1.16, r * 0.40); g.stroke();
-      for (let i = -3; i <= 3; i++) { g.moveTo(i * r * 0.27, -r * 0.52); g.lineTo(i * r * 0.27, r * 0.52); }
-      g.stroke();
-      g.circle(-r * 0.48, 0, r * 0.27); g.circle(r * 0.48, 0, r * 0.27); g.stroke();
-    } else if (id === 'improved_transmission') {
-      g.circle(0, 0, r * 0.62); g.stroke();
-      g.circle(0, 0, r * 0.22); g.stroke();
-      for (let i = 0; i < 8; i++) {
-        const a = i * Math.PI / 4;
-        g.moveTo(Math.cos(a) * r * 0.62, Math.sin(a) * r * 0.62);
-        g.lineTo(Math.cos(a) * r * 0.95, Math.sin(a) * r * 0.95);
-      }
-      g.stroke();
-    } else if (id === 'smoke_launcher') {
-      g.rect(-r * 0.82, -r * 0.62, r * 1.64, r * 0.42); g.fill(); g.stroke();
-      g.circle(-r * 0.48, r * 0.32, r * 0.32); g.circle(0, r * 0.52, r * 0.40); g.circle(r * 0.52, r * 0.30, r * 0.34); g.stroke();
-    } else {
-      g.circle(-r * 0.55, 0, r * 0.35); g.circle(r * 0.55, 0, r * 0.35); g.stroke();
-      g.moveTo(-r * 0.90, 0); g.bezierCurveTo(-r * 0.78, r, r * 0.78, r, r * 0.90, 0); g.stroke();
-      g.rect(-r * 0.14, -r * 0.62, r * 0.28, r * 0.72); g.fill();
-    }
+    drawCampaignUpgradeIconVector(g, id, r);
   }
 
   private selectCampaignUpgradeCandidate(index: number) {
     if (!this.campaignUpgradeChoiceRoot || index < 0 || index >= this.campaignUpgradeCandidates.length) return;
+    this.campaignUpgradeCardTapped = true;
     this.campaignUpgradeSelectedIndex = index;
     this.campaignUpgradeChoiceCards.forEach((card, i) => card.redraw(i === index));
   }
 
-  private confirmCampaignUpgradeChoice() {
+  private confirmCampaignUpgradeChoice(training?: TrainingChoices) {
     if (!this.campaignUpgradeChoiceRoot || !this.mission) return;
     const id = this.campaignUpgradeCandidates[this.campaignUpgradeSelectedIndex];
     if (!id || this.campaignUpgradeIds.includes(id)) return;
+    const book = this.campaignCrew;
+    const stars = this.roadPractice ? 0 : book ? this.campaignRuntime?.normandy?.stars[book.stage - 2] : undefined;
+    if (book && !training && !this.battleModalRoot) {
+      const unit = this.mission.sherman;
+      const preview = { ...unit, crew: unit.crew && { ...unit.crew } };
+      if (id === 'emergency_medical_kit' && book.stage > 1) reviveFirstCampaignCrewMember(preview);
+      const next = enterCrewStage(preview, book.stage, book.seed, book);
+      const offer = stars == null ? undefined : campOffer(next, stars);
+      if (offer || next.members.some(m => trainingOptions(m).length || (book.stage > 1 && m.assigned && !m.alive))) {
+        const { panel } = this.openBattleModal(getLang() === 'en' ? 'Crew training' : '车组整备', 986, 628);
+        const root = this.battleModalRoot;
+        mountCrewTraining(panel, next, picks => {
+          if (!root || this.battleModalRoot !== root || this.campaignCrew !== book
+            || this.campaignUpgradeCandidates[this.campaignUpgradeSelectedIndex] !== id) return;
+          this.closeBattleModal();
+          this.confirmCampaignUpgradeChoice(picks);
+        }, () => { if (root === this.battleModalRoot) this.closeBattleModal(); }, offer);
+        return;
+      }
+    }
+    if (this.battleModalRoot) return;
+    this.playtest?.add('upgrade_choice', this.playtestMoment(), {
+      id, offered: this.campaignUpgradeCandidates.join(', '), position: this.campaignUpgradeSelectedIndex + 1,
+      tapped: this.campaignUpgradeCardTapped,
+    });
     this.campaignUpgradeIds.push(id);
     this.campaignUpgradeChosenSegments.add(this.activeCampaignSegmentIndex);
     applyCampaignUpgradesToSherman(this.mission.sherman, this.campaignUpgradeIds);
     if (id === 'emergency_medical_kit' && this.activeCampaignSegmentIndex > 0) {
-      reviveFirstCampaignCrewMember(this.mission.sherman);
+      const revived = reviveFirstCampaignCrewMember(this.mission.sherman);
+      this.playtest?.upgrade(this.playtestMoment(), id, 'revive', 1, Number(!!revived), revived ?? '', !!revived);
     }
+    this.turnReport?.upgrade(this.turn, 'gain', undefined, campaignUpgradeDefinition(id).nameKey);
+    this.turnReport?.observe(this.turn, 'player');
+    if (book && training) {
+      const replacement = trainCrew(book, this.mission.sherman, training, stars);
+      if (replacement) this.turnReport?.noteReplacement(replacement);
+    }
+    this.refreshReportStrip();
     this.battleLogI18n('campaignUpgrade.acquiredLog', { name: t(campaignUpgradeDefinition(id).nameKey) });
     this.closeCampaignUpgradeDetail();
     this.campaignUpgradeChoiceRoot.destroy();
@@ -5301,14 +4749,15 @@ export class BattleScene extends Component {
     if (!root?.isValid) return;
     for (const child of [...root.children]) child.destroy();
     this.campaignUpgradeStatusSlots = [];
-    for (let i = 0; i < 3; i++) {
+    const longRun = !!this.campaignRuntime?.normandy?.standard;
+    for (let i = 0; i < (longRun ? 5 : 3); i++) {
       const slot = this.buildCampaignUpgradeCompactSlot(
         root,
         this.campaignUpgradeIds[i],
-        (i - 1) * 64,
+        longRun ? (i - 2) * 40 : (i - 1) * 64,
         -24,
-        56,
-        52,
+        longRun ? 37 : 56,
+        longRun ? 37 : 52,
       );
       this.campaignUpgradeStatusSlots.push(slot);
     }
@@ -5361,8 +4810,8 @@ export class BattleScene extends Component {
   }
 
   private debugSkipCampaignSegment() {
+    if (!BUILD_FEATURES.campaignDebugSkip || this.campaignRuntime?.junction || this.campaignRuntime?.normandy) return;
     if (this.outcome !== 'ongoing') return;
-    if (!BUILD_FEATURES.campaignDebugSkip) return;
     if (!this.campaignRuntime || !this.mission) return;
     if (this.isBusy()) return;
     if (this.activeCampaignSegmentIndex >= this.campaignRuntime.segments.length - 1) return;
@@ -5373,6 +4822,7 @@ export class BattleScene extends Component {
     this.playerDiceSortAnim = null;
     this.outcome = 'victory';
     this.battleLog('[Debug] 跳到下一关');
+    this.playtest?.finish('debug_skip', this.playtestMoment());
     this.advanceCampaignSegment();
   }
 
@@ -5410,7 +4860,7 @@ export class BattleScene extends Component {
     return playableTiles.length > 0 ? playableTiles : segmentTiles;
   }
 
-  private cameraReferenceTiles(): Tile[] {
+  private cameraReferenceTiles(): Pick<Tile, 'pos'>[] {
     if (!this.mission) return [];
     const region = this.mission.data.multiRegion ? currentRegionDefinition(this.mission) : undefined;
     if (region) return region.tileKeys.map(key => {
@@ -5423,55 +4873,22 @@ export class BattleScene extends Component {
     }
     const tiles = this.mission.map.all();
     const playableTiles = tiles.filter(tile => !tile.displayOnly);
-    return playableTiles.length > 0 ? playableTiles : tiles;
+    const frame = playableTiles.length > 0 ? playableTiles : tiles;
+    if (this.mission.data.objective?.type === 'area' && !GameSession.isPvp) {
+      const exit = activeAreaFlags(this.mission).find(f => f.goal.kind === 'evac');
+      if (exit) return [...frame, { pos: exit.marker }];
+    }
+    return frame;
   }
 
-  private tileBoundsCenter(tiles: Tile[]): { x: number; y: number } | null {
-    if (tiles.length <= 0) return null;
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const t of tiles) {
-      const p = axialToPixel(t.pos, this.hexSize);
-      if (p.x < minX) minX = p.x;
-      if (p.y < minY) minY = p.y;
-      if (p.x > maxX) maxX = p.x;
-      if (p.y > maxY) maxY = p.y;
-    }
-    return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+  private tileBoundsCenter(tiles: Pick<Tile, 'pos'>[]) {
+    return battlefieldTileBoundsCenter(tiles, this.hexSize);
   }
 
   /** Pan only the part of the current playable footprint beyond the standard board. */
-  private mapPanBounds(): { minX: number; maxX: number; minY: number; maxY: number } | null {
-    const bounds = (positions: ReadonlyArray<Axial>) => {
-      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-      for (const pos of positions) {
-        const p = axialToPixel(pos, 1);
-        minX = Math.min(minX, p.x - Math.sqrt(3) / 2);
-        maxX = Math.max(maxX, p.x + Math.sqrt(3) / 2);
-        minY = Math.min(minY, p.y - 1);
-        maxY = Math.max(maxY, p.y + 1);
-      }
-      return { width: maxX - minX, height: maxY - minY };
-    };
-    const standard: Axial[] = [];
-    const standardColumns: ReadonlyArray<readonly [number, number]> = [
-      [2, 6], [1, 6], [1, 7], [0, 6], [1, 6], [1, 5],
-    ];
-    for (let row = 0; row < standardColumns.length; row++) {
-      const [first, last] = standardColumns[row];
-      for (let col = first; col <= last; col++) standard.push(offsetToAxial({ col, row }, 0));
-    }
-    const standardBounds = bounds(standard);
-    const tiles = this.cameraReferenceTiles();
-    const center = this.tileBoundsCenter(tiles);
-    if (!center) return null;
-    const size = bounds(tiles.map(tile => tile.pos));
-    const rotated = this.mission?.data.cameraRotation === 90;
-    const extraX = Math.max(0, size.width - (rotated ? standardBounds.height : standardBounds.width)) * this.hexSize / 2;
-    const extraY = Math.max(0, size.height - (rotated ? standardBounds.width : standardBounds.height)) * this.hexSize / 2;
-    if (extraX < 0.01 && extraY < 0.01) return null;
-    const x = -center.x - this.offsetX;
-    const y = center.y - this.offsetY + BOARD_CENTER_OFFSET_Y;
-    return { minX: x - extraX, maxX: x + extraX, minY: y - extraY, maxY: y + extraY };
+  private mapPanBounds() {
+    return battlefieldPanBounds(this.cameraReferenceTiles(), this.hexSize,
+      { x: this.offsetX, y: this.offsetY }, this.mission?.data.cameraRotation === 90, BOARD_CENTER_OFFSET_Y);
   }
 
   private isCampaignNextSegmentEntry(pos: Axial): boolean {
@@ -5512,7 +4929,14 @@ export class BattleScene extends Component {
     GameSession.clearResumeFlag();
   }
 
-  private loadAndDraw(data: MissionData, options: { preservePlayerReload?: boolean } = {}) {
+  private loadAndDraw(data: MissionData, options: { preservePlayerReload?: boolean; playtestStart?: PlaytestStart } = {}) {
+    // Marker letters are reused by each stage, but their shapes and colors can change.
+    if (this.campaignRuntime?.junction || this.campaignRuntime?.normandy) {
+      for (const markers of [this.mapFlags, this.hudFlags, this.unitGoalBadges]) {
+        markers.forEach(node => node.destroy());
+        markers.length = 0;
+      }
+    }
     this.trainMoveAnimation = null;
     this.trainSceneRunning = false;
     for (const visual of this.trainVisuals.values()) visual.destroy();
@@ -5554,9 +4978,13 @@ export class BattleScene extends Component {
     this.airborneReacted.clear();
     this.airborneReactionTurn = -1;
     this.casualtyCheckedTurn = -1;
-    this.rng = new RNG(this.rngSeed || data.multiRegion?.seed || undefined);
+    const preset = this.campaignRuntime?.junction ?? this.campaignRuntime?.normandy;
+    const stageSeed = preset ? preset.seed + 100 + this.activeCampaignSegmentIndex : undefined;
+    this.rng = new RNG(this.roadPractice?.seed || (!GameSession.isPvp && !this.campaignRuntime && data.fixedSeed) || this.rngSeed || stageSeed || data.multiRegion?.seed || undefined);
+    this.playtestSetupSeed = this.rng.getState();
     const carriedStatistics = options.preservePlayerReload ? this.mission?.battleStatistics : undefined;
-    this.mission = loadMission(data, this.rng, { hardcore: (GameSession.gameMode === 'hardcore'), preservePlayerReload: options.preservePlayerReload, randomizeWeather: !GameSession.isPvp });
+    this.mission = loadMission(data, this.rng, { hardcore: (GameSession.gameMode === 'hardcore'), preservePlayerReload: options.preservePlayerReload, randomizeWeather: !GameSession.isPvp && !this.roadPractice });
+    if (!GameSession.isPvp) seedSavedVisuals(this.allUnits(), this.playtestSetupSeed, 0);
     this.mission.battleStatistics = cloneBattleStatistics(carriedStatistics);
     this.multiRegionCameraId = regionAt(this.mission, this.mission.sherman.pos);
     this.multiRegionRoundEndCheck = false;
@@ -5570,6 +4998,8 @@ export class BattleScene extends Component {
     }
     if (this.standardHexSize <= 0) this.standardHexSize = this.hexSize;
     this.hexSize = this.standardHexSize;
+    // Keep the west spawn clear of the report strip and the east marker clear of the status pane.
+    if (this.campaignRuntime?.normandy) this.hexSize *= .84;
     this.mapPanGesture = null;
     this.resetTurretFacingState();
     const spawnMarker = this.mission.playerSpawnMarker ?? this.mission.sherman;
@@ -5588,6 +5018,10 @@ export class BattleScene extends Component {
     // 初始化回合状态
     this.ambushSightHighlightUntil.clear();
     this.turn = 1;
+    this.adjacentMoveUsedTurn = 0;
+    this.pairedRefundUsedTurn = 0;
+    this.chosenReserve = undefined;
+    this.radioRequest = undefined;
     this.attackPositionMemory = createAttackPositionMemory();
     this.phase = 'player';
     this.playerStep = 'choose';
@@ -5634,7 +5068,9 @@ export class BattleScene extends Component {
     this.destroyUsCasualtyEventUI();
     this.closeTileInspectModal();
     this.turnEndUnitSeq = 0;
+    this.resetTurnReport(undefined, options.preservePlayerReload);
     if (GameSession.isPvp) this.prepareLocalPvpInitialView();
+    else if (!GameSession.resumeFromSave) this.startPlaytest(options.playtestStart ?? 'new');
     this.refreshPhaseUI();
     this.updateHUD();
     this.updateOutcomeOverlay();
@@ -5704,46 +5140,20 @@ export class BattleScene extends Component {
       this.terrainLoadingAssetTotal = Math.max(1, this.pendingTerrainSpriteLoads + this.pendingSeasonTerrainLoads);
     }
     if (!this.terrainLoadingLabel) {
-      const { node: root } = createAdaptiveFullscreenMask(
-        this.node, 'TerrainLoading', new Color(19, 25, 22, 255), UI_ROOT_SCALE,
-      );
-      root.addComponent(BlockInputEvents);
       this.terrainLoadingAssetTotal = Math.max(1, this.pendingTerrainSpriteLoads + this.pendingSeasonTerrainLoads);
-      const decoration = new Node('LoadingDecoration');
-      decoration.layer = this.node.layer;
-      decoration.addComponent(UITransform);
-      root.addChild(decoration);
-      this.terrainLoadingDecoration = decoration.addComponent(Graphics);
-      const title = new Node('DeploymentTitle');
-      title.layer = this.node.layer;
-      title.addComponent(UITransform).setContentSize(700, 100);
-      root.addChild(title);
-      this.terrainLoadingTitle = title.addComponent(Label);
-      this.terrainLoadingTitle.string = 'S H E R M A N';
-      this.terrainLoadingTitle.fontSize = 56;
-      this.terrainLoadingTitle.lineHeight = 72;
-      this.terrainLoadingTitle.color = new Color(135, 147, 109, 255);
-      const text = new Node('LoadingText');
-      text.layer = this.node.layer;
-      text.addComponent(UITransform).setContentSize(480, 60);
-      root.addChild(text);
-      this.terrainLoadingLabel = text.addComponent(Label);
-      this.terrainLoadingLabel.fontSize = 22;
-      this.terrainLoadingLabel.lineHeight = 32;
-      this.terrainLoadingLabel.color = new Color(226, 225, 204, 255);
-      const bar = new Node('LoadingProgress');
-      bar.layer = this.node.layer;
-      bar.addComponent(UITransform);
-      root.addChild(bar);
-      this.terrainLoadingBar = bar.addComponent(Graphics);
-      const tank = new Node('LoadingSherman');
-      tank.layer = this.node.layer;
-      tank.addComponent(UITransform).setContentSize(76, 48);
-      root.addChild(tank);
-      this.terrainLoadingTank = tank;
-      this.drawLoadingSherman(tank.addComponent(Graphics));
+      const controls = createTerrainLoadingOverlayControls(
+        this.node,
+        this.node.layer,
+        UI_ROOT_SCALE,
+        g => this.drawLoadingSherman(g),
+      );
+      this.terrainLoadingRoot = controls.root;
+      this.terrainLoadingDecoration = controls.decoration;
+      this.terrainLoadingTitle = controls.title;
+      this.terrainLoadingLabel = controls.label;
+      this.terrainLoadingBar = controls.bar;
+      this.terrainLoadingTank = controls.tank;
       this.applyLoadingShermanSprite();
-      this.terrainLoadingRoot = root;
     }
     this.terrainLoadingRoot!.active = true;
     this.terrainLoadingRoot!.setSiblingIndex(this.node.children.length - 1);
@@ -5751,17 +5161,7 @@ export class BattleScene extends Component {
     const sizeKey = `${width},${height}`;
     if (this.terrainLoadingSize !== sizeKey) {
       this.terrainLoadingSize = sizeKey;
-      // Decorative frame remains inside the visible area; the opaque mask covers
-      // all surplus space exposed by ultrawide or portrait resolutions.
-      // Keep decoration separate: AdaptiveFullscreenMask owns the root Graphics
-      // and can redraw it after this resize callback.
-      const g = this.terrainLoadingDecoration!;
-      g.clear();
-      g.fillColor = new Color(25, 33, 27, 255);
-      g.rect(-width / 2, -height / 2, width, height * .32); g.fill();
-      g.strokeColor = new Color(65, 77, 54, 255); g.lineWidth = 1;
-      g.rect(-width / 2 + 28, -height / 2 + 28, width - 56, height - 56); g.stroke();
-      g.moveTo(-180, height * .08 - 48); g.lineTo(180, height * .08 - 48); g.stroke();
+      redrawTerrainLoadingDecoration(this.terrainLoadingDecoration!, width, height);
     }
     const assetProgress = 1 - (this.pendingTerrainSpriteLoads + this.pendingSeasonTerrainLoads) / this.terrainLoadingAssetTotal;
     const targetProgress = loading ? Math.max(0, Math.min(1, !this.terrainSpriteBatchReady || this.pendingSeasonTerrainLoads > 0
@@ -5789,17 +5189,7 @@ export class BattleScene extends Component {
     const state = `${sizeKey}|${progress}`;
     if (this.terrainLoadingBarState !== state) {
       this.terrainLoadingBarState = state;
-      const g = this.terrainLoadingBar!;
-      g.clear();
-      g.fillColor = new Color(10, 15, 12, 255);
-      g.rect(left, barY, barWidth, 12); g.fill();
-      g.strokeColor = new Color(97, 109, 74, 255); g.lineWidth = 1;
-      g.rect(left, barY, barWidth, 12); g.stroke();
-      if (progress > 0) {
-        g.fillColor = new Color(187, 177, 108, 255);
-        g.rect(left + 2, barY + 2, (barWidth - 4) * progress, 8); g.fill();
-      }
-      this.terrainLoadingTank!.setPosition(left + barWidth * progress, barY + 40, 0);
+      redrawTerrainLoadingProgressBar(this.terrainLoadingBar!, this.terrainLoadingTank!, left, barY, barWidth, progress);
     }
   }
   private applyLoadingShermanSprite() {
@@ -5863,6 +5253,9 @@ export class BattleScene extends Component {
     }
     return true;
   }
+  private static readonly SUPPORT_MARKER_RID_COLOR = new Color(190, 25, 30, 255);
+  private static readonly SUPPORT_MARKER_EID_COLOR = new Color(22, 22, 22, 255);
+
   private redraw() {
     if (!this.g || !this.mapOcclusionGraphics || !this.mapDeepShadowGraphics || !this.unitGraphics || !this.mission) return;
     syncTankRiders(this.allUnits());
@@ -5872,9 +5265,28 @@ export class BattleScene extends Component {
     // one as asynchronous SpriteFrame requests finish.
     if (!this.terrainSpriteBatchReady || this.pendingSeasonTerrainLoads > 0) { this.syncTerrainLoadingOverlay(); return; }
     const tiles = this.mission.map.all();
-    const sceneryKey = JSON.stringify([this.hexSize, this.offsetX, this.offsetY, this.mission.data.theater, this.mission.data.cameraRotation,
-      europeanTerrainLook(this.mission.data), GameSession.gameMode, tiles,
-      this.allUnits().filter(isHeavyArtilleryUnit).map(unit => [unit.id, unit.pos, unit.destroyed])]);
+    const mask6 = (flags?: readonly boolean[]): number => {
+      if (!flags) return 0;
+      let m = 0;
+      for (let i = 0; i < flags.length; i++) if (flags[i]) m |= 1 << i;
+      return m;
+    };
+    const wireKey = (wire?: readonly number[]): number => {
+      if (!wire) return 0;
+      let acc = 0;
+      for (let i = 0; i < wire.length; i++) acc = (acc * 4) + (wire[i] ?? 0);
+      return acc;
+    };
+    const tileParts = new Array<string>(tiles.length);
+    for (let i = 0; i < tiles.length; i++) {
+      const t = tiles[i]!;
+      tileParts[i] = `${t.pos.q},${t.pos.r},${t.terrain},${t.height ?? ''},${t.displayOnly ? 1 : 0},${t.hasBuilding ? 1 : 0},${t.urbanKind ?? ''},${t.urbanVariant ?? ''},${t.urbanStructure ?? ''},${mask6(t.cliffs)},${mask6(t.hedges)},${mask6(t.breakwaters)},${mask6(t.seawalls)},${wireKey(t.barbedWire)},${t.steelHedgehogs ? 1 : 0},${t.crater ? 1 : 0},${t.fortification ? JSON.stringify(t.fortification) : ''},${mask6(t.roads)},${t.railway ?? ''},${t.bridgeEnds ? `${t.bridgeEnds[0]}/${t.bridgeEnds[1]}` : ''}`;
+    }
+    const heavyArtilleryDigest = this.allUnits()
+      .filter(isHeavyArtilleryUnit)
+      .map(unit => `${unit.id}:${unit.pos.q},${unit.pos.r}:${unit.destroyed ? 1 : 0}`)
+      .join('|');
+    const sceneryKey = `${this.hexSize}|${this.offsetX}|${this.offsetY}|${this.mission.data.theater ?? ''}|${this.mission.data.cameraRotation ?? ''}|${europeanTerrainLook(this.mission.data)}|${GameSession.gameMode}|${heavyArtilleryDigest}|${tileParts.join(';')}`;
     const rebuildScenery = this.sceneryCacheMap !== this.mission.map || this.sceneryCacheKey !== sceneryKey;
     const usingContinuousTerrain = rebuildScenery ? this.drawContinuousTerrain(tiles) : !!this.continuousTerrain;
     this.syncTerrainLoadingOverlay();
@@ -6195,6 +5607,9 @@ export class BattleScene extends Component {
     this.drawEvacExitArrow();
     // 4e. 军官单位（任务 8 红框建筑里的高级军官，kind='officer'）：在所在格绘制红色 hex 边框
     this.drawOfficerTileHighlights();
+    if ((this.mission?.data?.objective?.type === 'area' || this.campaignRuntime?.junction && this.activeCampaignSegmentIndex === 0)
+      && !GameSession.isPvp) this.drawAreaGoals();
+    else if (this.areaFlagLayer) this.areaFlagLayer.active = false;
     this.drawActiveActingUnitFrame();
     this.redrawCampaignShadow();
     this.redrawDisplayOnlyShadow();
@@ -6319,10 +5734,8 @@ export class BattleScene extends Component {
   }
 
   /** A screen-relative decoration offset, expressed in the unchanged map-local frame. */
-  private mapScreenOffset(x: number, y: number, dx: number, dy: number): { x: number; y: number } {
-    return this.mission?.data?.cameraRotation === 90
-      ? { x: x + dy, y: y - dx }
-      : { x: x + dx, y: y + dy };
+  private mapScreenOffset(x: number, y: number, dx: number, dy: number) {
+    return battlefieldScreenOffset(x, y, dx, dy, this.mission?.data?.cameraRotation === 90);
   }
 
   private positionMapScreenNode(node: Node, x: number, y: number, dx = 0, dy = 0) {
@@ -6399,6 +5812,11 @@ export class BattleScene extends Component {
         this.refreshPhaseUI();
         this.updateHUD();
         this.redraw();
+        if (this.campaignRuntime?.junction || this.campaignRuntime?.normandy) {
+          const start = this.captureBattleSnapshot();
+          start.rngState = this.rng.getState();
+          this.persistCurrentSnapshot(start, { silent: true });
+        }
         if (this.campaignUpgradesEnabled()) this.openCampaignUpgradeChoiceForCurrentSegment();
         else this.writeCampaignSegmentCheckpoint();
       },
@@ -7132,6 +6550,7 @@ export class BattleScene extends Component {
     }
     if (this.tankTrackGraphics) this.unitFogRenderer?.bind(this.tankTrackGraphics, 'hidden');
     this.unitFogRenderer?.update(this.fogOverlayRenderer?.getUnitFogState() ?? null, fogEnabled || regional);
+    if (this.areaFlagLayer?.active) this.areaFlagLayer.setSiblingIndex(this.mapNode.children.length - 1);
     this.redrawTurretAimOverlay();
     this.redrawSupportMarkers(this.mission.map.all());
   }
@@ -7322,38 +6741,18 @@ export class BattleScene extends Component {
   private playerWeaponTargetHexKeys(): Set<string> {
     const keys = new Set<string>();
     if (!this.mission) return keys;
-    const { map, sherman, enemies } = this.mission;
-    const expandedTurretDirections = getGameModeConfig(GameSession.gameMode).expandedTurretDirections;
+    const { map, sherman } = this.mission;
     if (this.selectedMGDieIdx >= 0) {
-      const units = this.allUnits();
-      for (const target of enemies) {
-        if (target.destroyed || !this.isUnitVisible(target)) continue;
-        const machineGun = this.tankMachineGunSelection(sherman, target);
-        if ((GameSession.gameMode === 'hardcore') && !machineGun) continue;
-        if ((GameSession.gameMode !== 'hardcore')
-          && !this.canTurretReachDirection(sherman, this.turretTargetDirection(sherman, target))) continue;
-        if (canMGAttack({
-          attacker: sherman,
-          target,
-          map,
-          theater: this.mission.data.theater,
-          units,
-          smokeHexes: this.mission.smokeHexes,
-          weather: this.currentWeather(),
-          requireOwnVision: (GameSession.gameMode === 'hardcore'),
-          lockedFire: (GameSession.gameMode === 'hardcore'),
-          expandedTurretDirections: getGameModeConfig(GameSession.gameMode).expandedTurretDirections,
-          atGunCrewTargets: (GameSession.gameMode === 'hardcore'),
-          ...this.tankMachineGunContext(sherman, target, machineGun),
-        }).ok) keys.add(HexMap.keyOf(target.pos));
-      }
+      for (const target of this.playerMachineGunHexTargets()) keys.add(HexMap.keyOf(target.pos));
       return keys;
     }
     if (this.selectedGunDieIdx < 0 || !isMainGunLoaded(sherman, (GameSession.gameMode === 'hardcore'))) return keys;
     const shellType = (GameSession.gameMode === 'hardcore')
       ? resolvedLoadedShell(sherman) : null;
     if (shellType === 'smoke') {
-      for (const tile of map.all()) if (this.canFireSmokeAt(tile)) keys.add(HexMap.keyOf(tile.pos));
+      for (const tile of map.all()) {
+        if (this.isHexVisible(tile.pos) && this.canFireSmokeAt(tile)) keys.add(HexMap.keyOf(tile.pos));
+      }
       return keys;
     }
     for (const target of this.playerMainGunHexTargets()) {
@@ -7365,33 +6764,94 @@ export class BattleScene extends Component {
     return keys;
   }
 
-  private canPlayerMainGunAttack(target: Unit): boolean {
-    if (!this.mission || target.destroyed || !this.isUnitVisible(target)) return false;
-    const { map, sherman } = this.mission;
-    if (!isMainGunLoaded(sherman, (GameSession.gameMode === 'hardcore'))) return false;
-    const shellType = (GameSession.gameMode === 'hardcore') ? resolvedLoadedShell(sherman) : null;
-    if (shellType === 'smoke') return false;
-    if (isFootUnit(target)
-      && !isMainGunSuppressionAttack(sherman, target, (GameSession.gameMode === 'hardcore'), shellType)) return false;
-    if (!this.canTurretReachDirection(sherman, this.turretTargetDirection(sherman, target))) return false;
-    return canAttack({
-      attacker: sherman,
-      target,
-      map,
-      theater: this.mission.data.theater,
-      smokeHexes: this.mission.smokeHexes,
-      weather: this.currentWeather(),
-      hitThresholdModifier: this.campaignMainGunHitThresholdModifier()
-        + ambushHitThresholdModifier(sherman, GameSession.gameMode),
-      hitThresholdModifiers: this.playerMainGunHitThresholdModifierDetails(),
-      requireOwnVision: (GameSession.gameMode === 'hardcore'),
-      lockedFire: (GameSession.gameMode === 'hardcore'),
+  private playerWeaponContext(target: Unit): AttackContext {
+    const mission = this.mission!;
+    const hardcore = GameSession.gameMode === 'hardcore';
+    return {
+      attacker: mission.sherman, target, map: mission.map, units: this.allUnits(),
+      theater: mission.data.theater, smokeHexes: mission.smokeHexes, weather: this.currentWeather(),
+      requireOwnVision: hardcore, lockedFire: hardcore,
       expandedTurretDirections: getGameModeConfig(GameSession.gameMode).expandedTurretDirections,
-      mainGunSuppressesInfantry: (GameSession.gameMode === 'hardcore'),
-      shellType: shellType ?? undefined,
-      hardcoreHeavyArtilleryRules: (GameSession.gameMode === 'hardcore'),
+    };
+  }
+
+  private playerMainGunContext(target: Unit, shellType?: ShellType): AttackContext {
+    const ctx = this.playerWeaponContext(target);
+    const config = getGameModeConfig(GameSession.gameMode);
+    const hardcore = GameSession.gameMode === 'hardcore';
+    const hitThresholdModifiers = this.playerMainGunHitThresholdModifierDetails();
+    return {
+      ...ctx, hitThresholdModifiers,
+      hitThresholdModifier: hitThresholdModifiers.reduce((sum, modifier) => sum + modifier.value, 0),
+      effectiveRangePenetration: config.effectiveRangePenetration, overpenetration: config.overpenetration,
+      directionalDamageCheck: config.directionalDamageCheck, gunMantletArmor: config.gunMantletArmor,
+      unitDamageTargetClass: config.unitDamageTargetClass,
+      mainGunSuppressesInfantry: hardcore, hardcoreHeavyArtilleryRules: hardcore,
       precisionFire: this.selectedGunHitThresholdModifier < 0,
-    }).ok;
+      shellType: shellType ?? (hardcore ? resolvedLoadedShell(ctx.attacker) ?? undefined : undefined),
+    };
+  }
+
+  private canPlayerMainGunAttack(target: Unit): boolean {
+    return this.playerMainGunTargetRejection(target) === null;
+  }
+
+  private playerMainGunTargetRejection(target: Unit, context?: AttackContext): string | null {
+    if (!this.mission || target.destroyed || !this.isHexVisible(target.pos) || !this.isUnitVisible(target)) {
+      return 'attack.reason.noVisibleTarget';
+    }
+    const sherman = this.mission.sherman;
+    const hardcore = GameSession.gameMode === 'hardcore';
+    if (!isMainGunLoaded(sherman, hardcore)) return 'hud.unloaded';
+    const ctx = context ?? this.playerMainGunContext(target);
+    if (ctx.shellType === 'smoke') return 'attack.reason.smokeCannotHitUnit';
+    if (isFootUnit(target) && !isMainGunSuppressionAttack(sherman, target, hardcore, ctx.shellType)) {
+      return ctx.precisionFire ? 'attack.reason.precisionInvalidTarget' : 'attack.reason.gunVsInfantry';
+    }
+    if (!this.canTurretReachDirection(sherman, this.turretTargetDirection(sherman, target))) {
+      return this.playerHasFixedWeaponArc() ? 'attack.reason.fixedGunFacing' : 'attack.reason.turretTraverseSpeed';
+    }
+    const check = canAttack(ctx);
+    return check.ok ? null : check.reason ?? 'attack.reason.unknown';
+  }
+
+  private playerMGContext(target: Unit, selection?: TankMachineGunSelection): AttackContext {
+    const ctx = this.playerWeaponContext(target);
+    const machineGun = selection ?? this.tankMachineGunSelection(ctx.attacker, target) ?? undefined;
+    return {
+      ...ctx, ...this.tankMachineGunContext(ctx.attacker, target, machineGun),
+      attackKind: 'mg', atGunCrewTargets: GameSession.gameMode === 'hardcore',
+      lockedFire: ctx.lockedFire && !machineGun?.rotateTurret,
+    };
+  }
+
+  private playerMGTargetRejection(ctx: AttackContext): string | null {
+    const { attacker, target } = ctx;
+    if (target.destroyed || !this.isHexVisible(target.pos) || !this.isUnitVisible(target)) {
+      return 'attack.reason.noVisibleTarget';
+    }
+    if (GameSession.gameMode === 'classic'
+      && !this.canTurretReachDirection(attacker, this.turretTargetDirection(attacker, target))) {
+      return 'attack.reason.turretTraverseSpeed';
+    }
+    const check = canMGAttack(ctx);
+    return check.ok ? null : check.reason ?? 'attack.reason.unknown';
+  }
+
+  private playerMachineGunHexTargets(): Unit[] {
+    if (!this.mission) return [];
+    const targets = new Map<string, Unit>();
+    for (const unit of this.mission.enemies) {
+      if (unit.destroyed || isAttachedATGunCrew(unit) || !this.isUnitVisible(unit)) continue;
+      for (const pos of unitOccupiedHexes(unit)) {
+        if (!this.isHexVisible(pos)) continue;
+        const key = HexMap.keyOf(pos);
+        if (targets.has(key)) continue;
+        const target = unitHitView(unit, pos);
+        if (!this.playerMGTargetRejection(this.playerMGContext(target))) targets.set(key, target);
+      }
+    }
+    return [...targets.values()];
   }
 
   private urbanBuildingTarget(tile: Tile): Unit {
@@ -7424,19 +6884,7 @@ export class BattleScene extends Component {
       || ((GameSession.gameMode === 'hardcore') && resolvedLoadedShell(sherman) !== 'he')) return false;
     const target = this.urbanBuildingTarget(tile);
     if (!this.canTurretReachDirection(sherman, this.turretTargetDirection(sherman, target))) return false;
-    return canAttack({
-      attacker: sherman,
-      target,
-      map: this.mission.map,
-      theater: this.mission.data.theater,
-      smokeHexes: this.mission.smokeHexes,
-      weather: this.currentWeather(),
-      requireOwnVision: (GameSession.gameMode === 'hardcore'),
-      lockedFire: (GameSession.gameMode === 'hardcore'),
-      expandedTurretDirections: getGameModeConfig(GameSession.gameMode).expandedTurretDirections,
-      shellType: 'he',
-      precisionFire: this.selectedGunHitThresholdModifier < 0,
-    }).ok;
+    return canAttack(this.playerMainGunContext(target, 'he')).ok;
   }
 
   private drawTurretAimHex(g: Graphics, cx: number, cy: number) {
@@ -7556,118 +7004,37 @@ export class BattleScene extends Component {
   private drawAttackableHighlights() {
     if (!this.g || !this.mission) return;
     const { map, sherman } = this.mission;
-    const shellType = (GameSession.gameMode === 'hardcore')
-      ? resolvedLoadedShell(sherman) : null;
-    if (shellType === 'smoke') return;
+    if (GameSession.gameMode === 'hardcore' && resolvedLoadedShell(sherman) === 'smoke') return;
     const legalUnitTargetKeys = new Set<string>();
-    for (const e of this.playerMainGunHexTargets()) {
-      if (e.destroyed) continue;
-      if (!this.isUnitVisible(e) || !this.isHexVisible(e.pos)) continue;
-      // 主炮不瞄徒步类（步兵 / 军官）：徒步单位专属机枪（§3.1.2 / §3.6），避免大红圈误导
-      if (isFootUnit(e) && !isMainGunSuppressionAttack(sherman, e, (GameSession.gameMode === 'hardcore'), shellType)) continue;
-      const ctx = {
-        attacker: sherman,
-        target: e,
-        map,
-        units: this.allUnits(),
-        theater: this.mission.data.theater,
-        smokeHexes: this.mission.smokeHexes,
-        weather: this.currentWeather(),
-        hitThresholdModifier: this.campaignMainGunHitThresholdModifier()
-          + ambushHitThresholdModifier(sherman, GameSession.gameMode),
-        hitThresholdModifiers: this.playerMainGunHitThresholdModifierDetails(),
-        requireOwnVision: (GameSession.gameMode === 'hardcore'),
-        lockedFire: (GameSession.gameMode === 'hardcore'),
-        expandedTurretDirections: getGameModeConfig(GameSession.gameMode).expandedTurretDirections,
-        mainGunSuppressesInfantry: (GameSession.gameMode === 'hardcore'),
-        shellType: shellType ?? undefined,
-        hardcoreHeavyArtilleryRules: (GameSession.gameMode === 'hardcore'),
-        precisionFire: this.selectedGunHitThresholdModifier < 0,
-      };
-      if (!this.canTurretReachDirection(sherman, this.turretTargetDirection(sherman, e))) continue;
-      if (!canAttack(ctx).ok) continue;
-      legalUnitTargetKeys.add(HexMap.keyOf(e.pos));
-
-      const c = this.project(e.pos.q, e.pos.r);
-      if (shellType === 'he' && isFootUnit(e)) {
-        const destroyNeed = highExplosiveDestroyThreshold(ctx);
-        const destroyProbability = probHit2d6(destroyNeed);
-        this.spawnPreviewLabel(c.x, c.y, destroyNeed, destroyProbability);
-        continue;
-      }
-      if (ctx.hardcoreHeavyArtilleryRules && isHeavyArtilleryUnit(e)) {
-        const slit = isBunkerShootingPortAttack(ctx);
-        if (shellType === 'he' && !slit) {
-          const { fireThreshold } = bunkerHighExplosiveThresholds(ctx);
-          this.spawnPreviewLabel(c.x, c.y, fireThreshold,
-            probHit2d6(fireThreshold));
-          continue;
-        }
-        if (!slit) {
-          const { pen } = previewAttack({
-            ...ctx,
-            effectiveRangePenetration: getGameModeConfig(GameSession.gameMode).effectiveRangePenetration,
-            directionalDamageCheck: getGameModeConfig(GameSession.gameMode).directionalDamageCheck,
-            gunMantletArmor: getGameModeConfig(GameSession.gameMode).gunMantletArmor,
-          });
-          this.spawnPreviewLabel(c.x, c.y, pen.threshold, pen.probability);
-          continue;
-        }
-        this.spawnPreviewLabel(c.x, c.y, hitThreshold(ctx));
-        continue;
-      }
-      if (shellType === 'he' && isAntiTankGunUnit(e)) {
-        const infantryTargets = this.allUnits().filter(unit => unit !== e
-          && !unit.destroyed
-          && isFootUnit(unit)
-          && unit.kind !== 'officer'
-          && (!isAttachedATGunCrew(unit) || unit.attachedToATGunId === e.id)
-          && isSameSide(unit, e)
-          && unit.pos.q === e.pos.q && unit.pos.r === e.pos.r);
-        const destroyNeed = Math.min(...(infantryTargets.length ? infantryTargets : [e])
-          .map(target => highExplosiveDestroyThreshold({ ...ctx, target })));
-        this.spawnPreviewLabel(c.x, c.y, destroyNeed,
-          probHit2d6(destroyNeed));
-        continue;
-      }
-      const need = hitThreshold(ctx);
-      this.spawnPreviewLabel(c.x, c.y, need);
+    for (const target of this.playerMainGunHexTargets()) {
+      if (!this.isHexVisible(target.pos) || !this.isUnitVisible(target)) continue;
+      const ctx = this.playerMainGunContext(target);
+      if (this.playerMainGunTargetRejection(target, ctx)) continue;
+      legalUnitTargetKeys.add(HexMap.keyOf(target.pos));
+      this.drawShotPreview(target.pos, playerShotProbability(ctx));
     }
     for (const tile of map.all()) {
-      if (!this.canDirectlyAttackUrbanBuilding(tile)
-        || legalUnitTargetKeys.has(HexMap.keyOf(tile.pos))) continue;
+      if (!this.canDirectlyAttackUrbanBuilding(tile) || legalUnitTargetKeys.has(HexMap.keyOf(tile.pos))) continue;
       const c = this.project(tile.pos.q, tile.pos.r);
-      this.spawnPreviewTextLabel(c.x, c.y,
-        t('attack.preview.destroyBuilding'), PREVIEW_COLOR_GREAT);
+      this.spawnPreviewTextLabel(c.x, c.y, t('attack.preview.destroyBuilding'), PREVIEW_COLOR_GREAT);
     }
   }
 
-  /**
-   * 机枪目标高亮：与 drawAttackableHighlights 并列。
-   * 绿色格罩由战争迷雾覆盖层统一绘制；这里仅在合法目标上方标动态命中需求与 1d6 概率。
-   */
   private drawMGTargetHighlights() {
     if (!this.g || !this.mission) return;
-    const { map, sherman, enemies } = this.mission;
-    const units = this.allUnits();
-    for (const e of enemies) {
-      if (e.destroyed || isAttachedATGunCrew(e)) continue;
-      if (!this.isUnitVisible(e)) continue;
-      const machineGun = this.tankMachineGunSelection(sherman, e);
-      const ctx = { attacker: sherman, target: e, map, theater: this.mission.data.theater, units, smokeHexes: this.mission.smokeHexes, weather: this.currentWeather(), requireOwnVision: (GameSession.gameMode === 'hardcore'), lockedFire: (GameSession.gameMode === 'hardcore'), expandedTurretDirections: getGameModeConfig(GameSession.gameMode).expandedTurretDirections, atGunCrewTargets: (GameSession.gameMode === 'hardcore'), ...this.tankMachineGunContext(sherman, e, machineGun) };
-      if ((GameSession.gameMode === 'hardcore') && !machineGun) continue;
-      if ((GameSession.gameMode !== 'hardcore')
-        && !this.canTurretReachDirection(sherman, this.turretTargetDirection(sherman, e))) continue;
-      if (!canMGAttack(ctx).ok) continue;
-
-      const c = this.project(e.pos.q, e.pos.r);
-      const maxRoll = maxMGHitRoll(ctx);
-      const need = mgHitThreshold(ctx);
-      const prob = maxRoll <= 7
-        ? Math.max(0, Math.min(1, (maxRoll + 1 - need) / 6))
-        : undefined;
-      this.spawnPreviewLabel(c.x, c.y, need, prob);
+    for (const target of this.playerMachineGunHexTargets()) {
+      this.drawShotPreview(target.pos, playerShotProbability(this.playerMGContext(target)));
     }
+  }
+
+  private drawShotPreview(pos: Axial, preview: PlayerShotProbability) {
+    const c = this.project(pos.q, pos.r);
+    const primary = preview.checks[0];
+    const probability = preview.combinedMGProbability ?? primary?.probability ?? 1;
+    const percent = Math.round(probability * 100);
+    const value = preview.combinedMGProbability !== undefined ? `${percent}%`
+      : primary ? `≥${primary.threshold} ${percent}%` : t('dice.rule.heAutomaticHit');
+    this.spawnPreviewTextLabel(c.x, c.y, `${value} ⓘ`, this.previewColor(probability), pos);
   }
 
   /**
@@ -7677,58 +7044,89 @@ export class BattleScene extends Component {
    */
   private drawShermanSpawnEntryArrow() {
     if (!this.g || !this.mission || !this.shermanSpawnQr || this.shermanSpawnFacing === null) return;
-
-    const g = this.g;
     const spawn = this.shermanSpawnQr;
     const entryFrom = rotateDirection(this.shermanSpawnFacing, 3);
     const c = this.project(spawn.q, spawn.r);
     const nb = neighbor(spawn, entryFrom);
     const nc = this.project(nb.q, nb.r);
-    const mx = (c.x + nc.x) * 0.5;
-    const my = (c.y + nc.y) * 0.5;
-    let ix = c.x - mx;
-    let iy = c.y - my;
-    const ilen = Math.hypot(ix, iy);
-    if (ilen < 1e-6) return;
-    ix /= ilen;
-    iy /= ilen;
-    const tx = -iy;
-    const ty = ix;
+    drawShermanSpawnEntryArrowVector(
+      this.g,
+      c,
+      { x: (c.x + nc.x) * 0.5, y: (c.y + nc.y) * 0.5 },
+      this.hexSize,
+      SPAWN_ENTRY_ARROW_FILL,
+      SPAWN_ENTRY_ARROW_STROKE,
+    );
+  }
 
-    const s = this.hexSize;
-    /** 整体放大 50%；随后仅加宽箭头（垂直于箭轴），箭轴方向长度保持本组数值不变 */
-    const lenScale = 1.5;
-    const stemLen = s * 0.07 * lenScale;
-    const headLen = s * 0.13 * lenScale;
-    const headHalfW = s * 0.11 * lenScale * 2;
-    const sink = headLen * 0.32;
+  /** Reserve the outer half of the exit edge for the arrow and place the flag just beyond it. */
+  private exitFlagPoint(center: Axial, marker: Axial) {
+    const from = this.project(center.q, center.r), to = this.project(marker.q, marker.r);
+    return { x: from.x + .75 * (to.x - from.x), y: from.y + .75 * (to.y - from.y) };
+  }
 
-    const sx = mx + ix * stemLen;
-    const sy = my + iy * stemLen;
-    const tipX = sx + ix * headLen;
-    const tipY = sy + iy * headLen;
-    const b1x = sx + tx * headHalfW - ix * sink;
-    const b1y = sy + ty * headHalfW - iy * sink;
-    const b2x = sx - tx * headHalfW - ix * sink;
-    const b2y = sy - ty * headHalfW - iy * sink;
-
-    g.strokeColor = SPAWN_ENTRY_ARROW_STROKE;
-    g.fillColor = SPAWN_ENTRY_ARROW_FILL;
-
-    g.lineWidth = 2.25 * lenScale;
-    g.moveTo(mx, my);
-    g.lineTo(sx, sy);
-    g.stroke();
-
-    g.lineWidth = 1.35 * lenScale;
-    g.moveTo(tipX, tipY);
-    g.lineTo(b1x, b1y);
-    g.lineTo(b2x, b2y);
-    g.close();
-    g.fill();
-    g.stroke();
-
-    g.lineWidth = 2;
+  /** Keep the permanent map uncluttered. Range is shown only when locating a task. */
+  private drawAreaGoals() {
+    const m = this.mission!;
+    if (!this.mapNode) return;
+    if (!this.areaFlagLayer) {
+      const layer = this.areaFlagLayer = new Node('AreaFlags');
+      layer.layer = this.mapNode.layer;
+      layer.addComponent(Graphics);
+      this.mapNode.addChild(layer);
+    }
+    const g = this.areaFlagLayer.getComponent(Graphics)!;
+    g.clear();
+    const routes = this.campaignRuntime?.junction && this.activeCampaignSegmentIndex === 0 ? this.campaignRuntime.junction.routes : [];
+    const flags = [...activeAreaFlags(m), ...routes.map(route => ({
+      ...route, goal: { kind: 'evac' as const }, bonus: route.slot === 1,
+    }))];
+    const units = visibleAreaUnits(m, u => this.isUnitVisible(u));
+    this.areaFlagLayer.active = flags.length + units.length > 0;
+    this.unitGoalBadges.forEach((badge, i) => { badge.active = units.some(u => u.slot === i); });
+    for (const { slot, bonus, center, goal } of units) {
+      const badge = this.unitGoalBadges[slot] ?? (this.unitGoalBadges[slot] = createAreaFlag(this.areaFlagLayer, slot, bonus, goal.kind));
+      const group = units.filter(u => hexDistance(u.center, center) === 0);
+      const index = group.findIndex(u => u.slot === slot);
+      const scale = Math.min(.8, this.hexSize * Math.min(.012, .031 / group.length));
+      const point = this.project(center.q, center.r);
+      this.positionMapScreenNode(badge, point.x, point.y, .52 * this.hexSize - (16 + 48 * index) * scale, .10 * this.hexSize);
+      badge.setScale(scale, scale, 1);
+    }
+    this.mapFlags.forEach((flag, i) => { flag.active = flags.some(f => f.slot === i); });
+    for (const { goal, slot: index, center, marker, bonus } of flags) {
+      const flag = this.mapFlags[index] ?? (this.mapFlags[index] = createAreaFlag(this.areaFlagLayer, index, bonus));
+      if (goal.kind === 'evac') {
+        const point = this.exitFlagPoint(center, marker);
+        const scale = Math.min(1, this.hexSize * .014);
+        this.positionMapScreenNode(flag, point.x, point.y, -16 * scale, -22 * scale);
+        flag.setScale(scale, scale, 1);
+        if (routes.length || areaExit(m)) {
+          const from = this.project(center.q, center.r);
+          const dx = point.x - from.x, dy = point.y - from.y;
+          // Paired chevrons cross the board edge without extending behind the flagpole.
+          for (const t of [.48, .66]) {
+            const x = from.x + t * dx, y = from.y + t * dy;
+            for (const outline of [true, false]) {
+              g.lineWidth = this.hexSize * (outline ? .13 : .072);
+              g.strokeColor = outline ? new Color(36, 31, 22) : areaFlagColor(+bonus);
+              g.moveTo(x - .12 * dx - .14 * dy, y - .12 * dy + .14 * dx);
+              g.lineTo(x, y);
+              g.lineTo(x - .12 * dx + .14 * dy, y - .12 * dy - .14 * dx);
+              g.stroke();
+            }
+          }
+        }
+        continue;
+      }
+      const group = flags.filter(f => f.goal.kind !== 'evac' && hexDistance(f.center, center) === 0);
+      const column = group.findIndex(f => f.slot === index);
+      const scale = Math.min(1.15, this.hexSize * (group.length === 1 ? .017 : .029 / group.length));
+      const point = this.project(center.q, center.r);
+      const dx = group.length === 1 ? -.47 * this.hexSize : (column - (group.length - 1) / 2) * 49 * scale - 15 * scale;
+      this.positionMapScreenNode(flag, point.x, point.y, dx, this.hexSize * .68 - 43 * scale);
+      flag.setScale(scale, scale, 1);
+    }
   }
 
   /**
@@ -7739,65 +7137,20 @@ export class BattleScene extends Component {
     if (!this.g || !this.mission) return;
     if (GameSession.isPvp) return;
     const obj = this.mission.data.objective;
-    if (obj.type !== 'destroy_kind_evac' || !obj.evacAt || obj.evacExitDir === undefined) return;
-
-    const g = this.g;
+    if (obj?.type !== 'destroy_kind_evac' || !obj.evacAt || obj.evacExitDir === undefined) return;
     const evac = offsetToAxial(obj.evacAt, this.mission.data.rowParityOffset === 1 ? 1 : 0);
     const exitDir = obj.evacExitDir as Direction;
     const c = this.project(evac.q, evac.r);
     const nb = neighbor(evac, exitDir);
     const nc = this.project(nb.q, nb.r);
-    const mx = (c.x + nc.x) * 0.5;
-    const my = (c.y + nc.y) * 0.5;
-    let ux = mx - c.x;
-    let uy = my - c.y;
-    const dEdge = Math.hypot(ux, uy);
-    if (dEdge < 1e-6) return;
-    ux /= dEdge;
-    uy /= dEdge;
-    const tx = -uy;
-    const ty = ux;
-
-    const s = this.hexSize;
-    const lenScale = 1.5;
-    const stemLen = s * 0.07 * lenScale;
-    const headLen = s * 0.13 * lenScale;
-    const headHalfW = s * 0.11 * lenScale * 2;
-    const sink = headLen * 0.32;
-
-    /** 箭尖在格内：沿撤离向不超过格心→该边中点距离的 0.86；若格太小容不下整箭则跳过 */
-    const maxTip = dEdge * 0.86;
-    const minTip = stemLen + headLen + s * 0.02;
-    if (maxTip < minTip) return;
-    const tipDist = maxTip;
-    const tipX = c.x + ux * tipDist;
-    const tipY = c.y + uy * tipDist;
-    const joinX = tipX - ux * headLen;
-    const joinY = tipY - uy * headLen;
-    const stemStartX = joinX - ux * stemLen;
-    const stemStartY = joinY - uy * stemLen;
-    const b1x = joinX + tx * headHalfW + ux * sink;
-    const b1y = joinY + ty * headHalfW + uy * sink;
-    const b2x = joinX - tx * headHalfW + ux * sink;
-    const b2y = joinY - ty * headHalfW + uy * sink;
-
-    g.strokeColor = EVAC_ARROW_STROKE;
-    g.fillColor = EVAC_ARROW_FILL;
-
-    g.lineWidth = 2.25 * lenScale;
-    g.moveTo(stemStartX, stemStartY);
-    g.lineTo(joinX, joinY);
-    g.stroke();
-
-    g.lineWidth = 1.35 * lenScale;
-    g.moveTo(tipX, tipY);
-    g.lineTo(b1x, b1y);
-    g.lineTo(b2x, b2y);
-    g.close();
-    g.fill();
-    g.stroke();
-
-    g.lineWidth = 2;
+    drawEvacExitArrowVector(
+      this.g,
+      c,
+      { x: (c.x + nc.x) * 0.5, y: (c.y + nc.y) * 0.5 },
+      this.hexSize,
+      EVAC_ARROW_FILL,
+      EVAC_ARROW_STROKE,
+    );
   }
 
   /**
@@ -7950,14 +7303,7 @@ export class BattleScene extends Component {
     return PREVIEW_COLOR_BAD;
   }
 
-  /** 在地图上某像素点生成一条"≥N\n##%"的命中预览 Label。 */
-  private spawnPreviewLabel(x: number, y: number, need: number, probability?: number) {
-    const idx = Math.max(0, Math.min(13, need));
-    const prob = probability ?? HIT_PROB_GE[idx];
-    this.spawnPreviewTextLabel(x, y, `≥${need} ${Math.round(prob * 100)}%`, this.previewColor(prob));
-  }
-
-  private spawnPreviewTextLabel(x: number, y: number, text: string, color: Color) {
+  private spawnPreviewTextLabel(x: number, y: number, text: string, color: Color, previewPos?: Axial) {
     if (!this.mapNode) return;
 
     let n = this.previewLabels[this.previewLabelNext++];
@@ -7966,13 +7312,15 @@ export class BattleScene extends Component {
       n = new Node('AttackPreview');
       n.layer = this.node.layer;
       const ut = n.addComponent(UITransform);
-      ut.setContentSize(86, 24);
+      ut.setContentSize(104, 24);
       ut.setAnchorPoint(0.5, 0.5);
 
       l = n.addComponent(Label);
       l.lineHeight = 20;
       l.horizontalAlign = HorizontalTextAlignment.CENTER;
       l.verticalAlign = VerticalTextAlignment.CENTER;
+      l.overflow = Label.Overflow.SHRINK;
+      l.enableWrapText = false;
       l.enableOutline = true;
       l.outlineColor = PREVIEW_OUTLINE;
       l.outlineWidth = 2;
@@ -7985,7 +7333,8 @@ export class BattleScene extends Component {
     l.fontSize = 17;
     l.color = color;
     l.string = text;
-    n.getComponent(UITransform)!.setContentSize(86, 24);
+    if (previewPos) this.previewPositions.set(n, previewPos);
+    else this.previewPositions.delete(n);
     // 加描边让字在任何底色上都清晰
     this.positionMapScreenNode(n, x, y, 0, -this.hexSize * 0.28);
     n.active = true;
@@ -7993,7 +7342,89 @@ export class BattleScene extends Component {
 
   private clearPreviewLabels() {
     this.previewLabelNext = 0;
+    this.previewPositions.clear();
     for (const n of this.previewLabels) n.active = false;
+  }
+
+  private tryOpenShotPreviewAt(event: EventTouch): boolean {
+    const point = event.getUILocation();
+    for (const [label, pos] of Array.from(this.previewPositions).reverse()) {
+      const transform = label.active ? label.getComponent(UITransform) : null;
+      if (!transform) continue;
+      const local = transform.convertToNodeSpaceAR(new Vec3(point.x, point.y, 0));
+      if (Math.abs(local.x) > transform.width / 2 || Math.abs(local.y) > transform.height / 2) continue;
+      // Consume the label tap even if visibility changed since it was painted.
+      this.openShotPreview(pos);
+      return true;
+    }
+    return false;
+  }
+
+  private shotPreviewContextAt(pos: Axial): AttackContext | null {
+    if (!this.mission || this.phase !== 'player' || this.outcome !== 'ongoing'
+      || (this.playerStep !== 'attack' && this.playerStep !== 'misc') || !this.isHexVisible(pos)) return null;
+    const key = HexMap.keyOf(pos);
+    if (this.selectedMGDieIdx >= 0 && this.phaseDice[this.selectedMGDieIdx]?.used === false) {
+      const target = this.playerMachineGunHexTargets().find(unit => HexMap.keyOf(unit.pos) === key);
+      return target ? this.playerMGContext(target) : null;
+    }
+    if (this.selectedGunDieIdx < 0 || this.phaseDice[this.selectedGunDieIdx]?.used !== false) return null;
+    const target = this.playerMainGunHexTargets().find(unit => HexMap.keyOf(unit.pos) === key);
+    if (!target || !this.isUnitVisible(target)) return null;
+    const ctx = this.playerMainGunContext(target);
+    return this.playerMainGunTargetRejection(target, ctx) ? null : ctx;
+  }
+
+  private openShotPreview(pos: Axial) {
+    if (this.isBusy() || this.combatLogReplayOpen) return;
+    const ctx = this.shotPreviewContextAt(pos);
+    if (!ctx) return;
+    ctx.protagonist = this.protagonistForAttackTarget(ctx.target);
+    const preview = playerShotProbability(ctx);
+    const mg = ctx.attackKind === 'mg';
+    const cost = !mg && this.selectedGunDoublesIdx >= 0 ? 2 : 1;
+    const heading = t('attack.preview.cost', { n: cost });
+    const rows: Array<[string, string]> = [];
+    const percent = (prob: number) => `${Math.round(prob * 100)}%`;
+    if (!mg) rows.push([t('attack.preview.loadedShell'), this.mainGunLoadingLabel(ctx.attacker)]);
+    if (preview.combinedMGProbability !== undefined) {
+      rows.push([t('attack.preview.anyMGHit'), percent(preview.combinedMGProbability)]);
+    }
+    for (const [index, check] of preview.checks.entries()) {
+      rows.push([t(check.labelKey), `≥${check.threshold}  ·  ${percent(check.probability)}`]);
+      const breakdown = check.hitBreakdown ?? (index === 0 ? preview.hitBreakdown : undefined);
+      if (breakdown) rows.push(...hitThresholdRows(breakdown, check.threshold,
+        check.hitModifiers ?? preview.hitModifiers ?? [], check.labelKey === 'attack.preview.slit'));
+    }
+    if (preview.penetration && preview.penetrationSource) {
+      const pen = preview.penetrationSource;
+      rows.push([t('dice.rule.armorLine', { face: formatArmorFaceText(preview.penetration.armorFace) }), String(preview.penetration.armor)]);
+      rows.push([t('dice.rule.basePen'), String(pen.basePenetration)]);
+      if (preview.mantletArmor) rows.push([t('dice.rule.gunMantletArmor'), `+${preview.mantletArmor}`]);
+      if (pen.penetrationBonus) rows.push([t('dice.rule.hvapPen'), `+${pen.penetrationBonus}`]);
+      const range = pen.effectiveRangeBonus ? `${pen.effectiveRange} + ${pen.effectiveRangeBonus}` : String(pen.effectiveRange);
+      rows.push([t('dice.rule.effectiveRange'), range]);
+      if (pen.rangePenalty) rows.push([t('dice.rule.rangePenalty'), `−${pen.rangePenalty}`]);
+    }
+    if (preview.highExplosive) {
+      const he = preview.highExplosive;
+      rows.push([t('dice.rule.hePower'), String(he.power)]);
+      if (he.coverSource) rows.push([highExplosiveCoverLabel(he.coverSource), '+1']);
+      if (he.fortification) rows.push([t('dice.rule.heTrenchCover'), `+${he.fortification}`]);
+      if (he.armor !== undefined) rows.push([t('dice.rule.heArmor'), String(he.armor)]);
+      if (he.repeatFire) rows.push([t('attack.preview.burningTarget'), t('attack.preview.repeatFire')]);
+    }
+    this.openBattleInspection(t('attack.preview.title'), (content, width, padding) => {
+      let y = -padding - 15;
+      this.makeBattleModalLabel(content, heading, 0, y, width - 24, 28, 18, STATUS_TITLE_COLOR);
+      y -= 34;
+      for (const [label, value] of rows) {
+        this.makeBattleModalLabel(content, label, -width * 0.16, y, width * 0.64, 28, 17, HUD_TEXT_COLOR);
+        this.makeBattleModalLabel(content, value, width * 0.33, y, width * 0.30, 28, 17, STATUS_TITLE_COLOR);
+        y -= 30;
+      }
+      return -y + padding;
+    });
   }
 
   private redrawSupportMarkers(tiles: Tile[]) {
@@ -8024,8 +7455,8 @@ export class BattleScene extends Component {
         label.fontSize = Math.max(13, Math.round(this.hexSize * 0.36));
         label.lineHeight = label.fontSize + 3;
         label.color = marker.kind === 'rid'
-          ? new Color(190, 25, 30, 255)
-          : new Color(22, 22, 22, 255);
+          ? BattleScene.SUPPORT_MARKER_RID_COLOR
+          : BattleScene.SUPPORT_MARKER_EID_COLOR;
         label.string = marker.text;
         node.setPosition(center.x + marker.x, center.y + marker.y, 0);
         node.angle = this.mission?.data?.cameraRotation === 90 ? -90 : 0;
@@ -8458,6 +7889,7 @@ export class BattleScene extends Component {
 
   // Draw once after update() has committed this frame's animated poses.
   lateUpdate() {
+    if (this.playtest?.wait) this.sampleTurnWait();
     if (this.leavingBattle || this.campaignUpgradeChoiceRoot || this.campaignUpgradeDetailRoot) return;
     // Movement, recoil and engine vibration have all committed their final poses.
     // Rules/resource redraws rebuild membership once; animation only updates neighbours.
@@ -9115,17 +8547,15 @@ export class BattleScene extends Component {
     return u.destroyed && this.destroyWreckVisualIds.has(u.id);
   }
 
-  /** Other units and tank wrecks spread infantry; non-classic bunkers act as buildings. */
+  /** Live units spread infantry; non-classic bunkers act as buildings. */
   private infantrySharesHexWithOtherUnit(u: Unit): boolean {
     if (!this.mission) return false;
     const all: Unit[] = [this.mission.sherman, ...this.mission.allies, ...this.mission.enemies];
     for (const o of all) {
-      if (o === u || (u.id && o.id === u.id) || (o.destroyed && (!isTankUnit(o) || o.wreckWater?.sink))) continue;
+      if (o === u || (u.id && o.id === u.id) || o.destroyed) continue;
       if (GameSession.gameMode !== 'classic' && isHeavyArtilleryUnit(o)) continue;
-      // Pushing a wreck changes its visual pose, never its rules position.
-      const pos = o.destroyed && o.wreckPose ? wreckVisualHex(o.pos, o.wreckPose)
-        : this.anim?.kind === 'move' && this.anim.unit === o
-          ? { q: this.anim.fromQ, r: this.anim.fromR } : o.pos;
+      const pos = this.anim?.kind === 'move' && this.anim.unit === o
+        ? { q: this.anim.fromQ, r: this.anim.fromR } : o.pos;
       if (unitOccupiesHex({ ...o, pos }, u.pos)) return true;
     }
     return false;
@@ -9631,7 +9061,7 @@ export class BattleScene extends Component {
     anchor: Node,
     text: string,
     color: Color,
-    opts?: { size?: number; dur?: number; rise?: number; offsetY?: number },
+    opts?: { size?: number; dur?: number; rise?: number; offsetY?: number; width?: number },
   ) {
     const parentUT = this.node.getComponent(UITransform);
     const anchorUT = anchor.getComponent(UITransform);
@@ -9645,7 +9075,7 @@ export class BattleScene extends Component {
     const n = new Node('Floater');
     n.layer = this.node.layer;
     const ut = n.addComponent(UITransform);
-    ut.setContentSize(180, size + 6);
+    ut.setContentSize(opts?.width ?? 180, size + 6);
     ut.setAnchorPoint(0.5, 0.5);
 
     const l = n.addComponent(Label);
@@ -9689,7 +9119,9 @@ export class BattleScene extends Component {
       // 透明度：前 30% 全显，后 70% 线性淡出
       const alphaNorm = p < 0.3 ? 1 : 1 - (p - 0.3) / 0.7;
       const alpha = Math.max(0, Math.min(255, Math.round(alphaNorm * 255)));
-      f.label.color = new Color(f.baseR, f.baseG, f.baseB, alpha);
+      if (f.label.color.a !== alpha) {
+        f.label.color = new Color(f.baseR, f.baseG, f.baseB, alpha);
+      }
       if (p >= 1) {
         f.node.destroy();
         this.floaters.splice(i, 1);
@@ -10172,64 +9604,8 @@ export class BattleScene extends Component {
   }
 
   private drawHighExplosiveBlast(blast: HighExplosiveBlast) {
-    const g = blast.g;
     this.placeProjectileTraceNode(blast.node);
-    g.clear();
-    const p = Math.min(1, blast.t / blast.dur);
-    const burst = 1 - Math.pow(1 - Math.min(1, p / 0.28), 3);
-    const fireFade = Math.pow(Math.max(0, 1 - p / 0.72), 1.4);
-    const smokeFade = Math.sin(Math.min(1, p) * Math.PI) * Math.max(0, 1 - p * 0.35);
-    const flashFade = Math.max(0, 1 - p / 0.16);
-    const x = blast.x;
-    const y = blast.y;
-    const radius = this.hexSize * (0.13 + burst * 0.68);
-
-    // Expanding dust and smoke lobes make HE read as an area blast rather than
-    // the compact, directional shower used for an AP penetration.
-    const smokeLobes = 8;
-    for (let i = 0; i < smokeLobes; i++) {
-      const angle = ((blast.seed + i * 47) % 360) * Math.PI / 180;
-      const drift = radius * (0.25 + this.seededUnit(blast.seed, 30 + i) * 0.52);
-      const lobeSize = radius * (0.25 + this.seededUnit(blast.seed, 50 + i) * 0.22);
-      const rise = this.hexSize * p * (0.10 + this.seededUnit(blast.seed, 70 + i) * 0.22);
-      const shade = 58 + Math.round(this.seededUnit(blast.seed, 90 + i) * 38);
-      g.fillColor = new Color(shade + 24, shade + 14, shade, Math.round(145 * smokeFade));
-      g.circle(x + Math.cos(angle) * drift, y + Math.sin(angle) * drift + rise, lobeSize);
-      g.fill();
-    }
-
-    g.fillColor = new Color(255, 103, 20, Math.round(220 * fireFade));
-    g.circle(x, y + radius * 0.08, radius * 0.72);
-    g.fill();
-    g.fillColor = new Color(255, 219, 65, Math.round(245 * fireFade));
-    g.circle(x, y + radius * 0.14, radius * 0.43);
-    g.fill();
-    g.fillColor = new Color(255, 255, 232, Math.round(255 * flashFade));
-    g.circle(x, y + radius * 0.12, radius * (0.18 + flashFade * 0.22));
-    g.fill();
-
-    const rays = 15;
-    for (let i = 0; i < rays; i++) {
-      const angle = ((blast.seed + i * 67) % 360) * Math.PI / 180;
-      const random = 0.55 + this.seededUnit(blast.seed, 10 + i) * 0.70;
-      const inner = radius * 0.38;
-      const outer = radius * (1.05 + random * 0.65);
-      g.strokeColor = i % 3 === 0
-        ? new Color(255, 222, 94, Math.round(225 * fireFade))
-        : new Color(82, 65, 45, Math.round(190 * smokeFade));
-      g.lineWidth = Math.max(1.2, this.hexSize * 0.018);
-      g.moveTo(x + Math.cos(angle) * inner, y + Math.sin(angle) * inner);
-      g.lineTo(x + Math.cos(angle) * outer, y + Math.sin(angle) * outer);
-      g.stroke();
-    }
-
-    // A pale, rapidly expanding pressure ring is the HE silhouette at a glance.
-    const shockProgress = 1 - Math.pow(1 - Math.min(1, p / 0.52), 2);
-    const shockFade = Math.max(0, 1 - p / 0.66);
-    g.strokeColor = new Color(255, 239, 181, Math.round(205 * shockFade));
-    g.lineWidth = Math.max(1.5, this.hexSize * 0.025 * (1 - p * 0.45));
-    g.circle(x, y, this.hexSize * (0.18 + shockProgress * 1.02));
-    g.stroke();
+    drawHighExplosiveBlastVfx(blast, this.hexSize);
   }
 
   private clearHighExplosiveBlasts() {
@@ -10522,33 +9898,7 @@ export class BattleScene extends Component {
   }
 
   private drawMuzzleFlash(f: MuzzleFlash, p: number) {
-    const g = f.g;
-    g.clear();
-    const alpha = Math.max(0, Math.min(255, Math.round((1 - p) * 255)));
-    const s = f.size * (1 + p * 0.85);
-    const ux = f.ux;
-    const uy = f.uy;
-    const rx = uy;
-    const ry = -ux;
-
-    g.fillColor = new Color(255, 130, 36, Math.round(alpha * 0.68));
-    g.moveTo(ux * s * 1.35, uy * s * 1.35);
-    g.lineTo(-ux * s * 0.38 + rx * s * 0.48, -uy * s * 0.38 + ry * s * 0.48);
-    g.lineTo(-ux * s * 0.16, -uy * s * 0.16);
-    g.lineTo(-ux * s * 0.38 - rx * s * 0.48, -uy * s * 0.38 - ry * s * 0.48);
-    g.close();
-    g.fill();
-
-    g.fillColor = new Color(255, 226, 90, Math.round(alpha * 0.86));
-    g.moveTo(ux * s * 0.94, uy * s * 0.94);
-    g.lineTo(-ux * s * 0.20 + rx * s * 0.28, -uy * s * 0.20 + ry * s * 0.28);
-    g.lineTo(-ux * s * 0.20 - rx * s * 0.28, -uy * s * 0.20 - ry * s * 0.28);
-    g.close();
-    g.fill();
-
-    g.fillColor = new Color(255, 255, 232, alpha);
-    g.circle(ux * s * 0.16, uy * s * 0.16, s * 0.24);
-    g.fill();
+    drawMuzzleFlashVfx(f, p);
   }
 
   private clearMuzzleFlashes() {
@@ -10571,58 +9921,7 @@ export class BattleScene extends Component {
   }
 
   private drawMuzzleSmoke(smoke: MuzzleSmoke, p: number) {
-    const g = smoke.g;
-    g.clear();
-
-    const ux = smoke.ux;
-    const uy = smoke.uy;
-    const rx = uy;
-    const ry = -ux;
-    const burst = 1 - Math.pow(1 - Math.min(1, p / 0.20), 3);
-    const drift = 1 - Math.pow(1 - p, 2);
-    const fade = p < 0.18 ? 1 : Math.pow(Math.max(0, 1 - (p - 0.18) / 0.82), 1.28);
-    const baseAlpha = Math.round(176 * fade);
-
-    // 开火后的最初一瞬保留一条高压烟柱，让白烟与短暂炮口焰自然衔接。
-    if (p < 0.24) {
-      const plumeAlpha = Math.round(116 * (1 - p / 0.24));
-      const length = smoke.size * (0.72 + burst * 0.92);
-      const width = smoke.size * (0.16 + burst * 0.18);
-      g.fillColor = new Color(232, 231, 219, plumeAlpha);
-      g.moveTo(-ux * smoke.size * 0.10 + rx * width, -uy * smoke.size * 0.10 + ry * width);
-      g.lineTo(ux * length + rx * width * 0.42, uy * length + ry * width * 0.42);
-      g.lineTo(ux * length - rx * width * 0.42, uy * length - ry * width * 0.42);
-      g.lineTo(-ux * smoke.size * 0.10 - rx * width, -uy * smoke.size * 0.10 - ry * width);
-      g.close();
-      g.fill();
-    }
-
-    const puffCount = 6;
-    for (let i = 0; i < puffCount; i++) {
-      const forwardRand = this.seededUnit(smoke.seed, i * 5);
-      const sideRand = this.seededUnit(smoke.seed, i * 5 + 1) - 0.5;
-      const sizeRand = this.seededUnit(smoke.seed, i * 5 + 2);
-      const riseRand = this.seededUnit(smoke.seed, i * 5 + 3);
-      const shadeRand = this.seededUnit(smoke.seed, i * 5 + 4);
-      const stagger = i / (puffCount - 1);
-      const forward = smoke.size * (0.14 + stagger * 0.72 + forwardRand * 0.28) * (0.32 + drift * 1.12);
-      const side = smoke.size * sideRand * (0.18 + drift * 0.72);
-      const rise = smoke.size * (0.05 + riseRand * 0.18) * drift;
-      const x = ux * forward + rx * side;
-      const y = uy * forward + ry * side + rise;
-      const radius = smoke.size * (0.17 + sizeRand * 0.10) * (0.70 + burst * 1.65 + p * 0.45);
-      const shade = Math.round(178 + shadeRand * 22);
-
-      g.fillColor = new Color(shade - 20, shade - 19, shade - 24, Math.round(baseAlpha * 0.34));
-      g.circle(x + radius * 0.08, y - radius * 0.10, radius * 1.08);
-      g.fill();
-      g.fillColor = new Color(shade + 32, shade + 32, shade + 24, Math.round(baseAlpha * 0.68));
-      g.circle(x, y, radius);
-      g.fill();
-      g.fillColor = new Color(248, 246, 232, Math.round(baseAlpha * 0.42));
-      g.circle(x - radius * 0.24, y + radius * 0.26, radius * 0.55);
-      g.fill();
-    }
+    drawMuzzleSmokeVfx(smoke, p);
   }
 
   private clearMuzzleSmokes() {
@@ -10701,157 +10000,16 @@ export class BattleScene extends Component {
   }
 
   private drawProjectileTrace(tr: ProjectileTrace, p: number) {
-    const g = tr.g;
     this.placeProjectileTraceNode(tr.node);
-    g.clear();
-    if (tr.phase === 'impact') {
-      this.drawProjectilePenetration(g, tr, p);
-      return;
-    }
-    if (tr.phase === 'overpenetration-hidden') {
-      this.drawProjectileSpark(g, tr.impactX, tr.impactY, tr, p);
-      return;
-    }
-
-    const x = tr.startX + (tr.endX - tr.startX) * p;
-    const y = tr.startY + (tr.endY - tr.startY) * p;
-    const ux = tr.phase === 'ricochet' ? tr.bounceUx : tr.ux;
-    const uy = tr.phase === 'ricochet' ? tr.bounceUy : tr.uy;
-    const tracer = tr.shellType === 'ap' || tr.shellType === 'hvap' || tr.shellType === 'he' || tr.phase === 'ricochet';
-    const he = tr.shellType === 'he';
-    const baseTail = this.hexSize * (tr.phase === 'ricochet' ? 0.52 : tracer ? 0.72 : 0.09);
-    // Preserve the old AP streak, but never draw an exit streak across the target.
-    const tail = tr.phase === 'overpenetration'
-      ? Math.min(baseTail, Math.hypot(x - tr.startX, y - tr.startY))
-      : baseTail;
-    const alpha = tr.phase === 'ricochet'
-      ? Math.round(235 * (1 - p))
-      : tr.mode === 'miss'
-        ? Math.round(240 * (1 - Math.max(0, p - 0.7) / 0.3))
-        : 245;
-    const rx = uy;
-    const ry = -ux;
-    const radius = tracer ? Math.max(1.6, this.hexSize * 0.026) : Math.max(1, this.hexSize * 0.018);
-
-    if (tracer) {
-      // AP and HE share geometry; HE uses an orange-red palette.
-      g.lineWidth = Math.max(2, this.hexSize * 0.045);
-      g.strokeColor = he ? new Color(255, 92, 32, Math.max(0, alpha)) : new Color(255, 202, 58, Math.max(0, alpha));
-      g.moveTo(x - ux * tail, y - uy * tail);
-      g.lineTo(x, y);
-      g.stroke();
-      g.lineWidth = Math.max(1, this.hexSize * 0.02);
-      g.strokeColor = he ? new Color(255, 151, 82, Math.max(0, Math.round(alpha * 0.95))) : new Color(255, 248, 170, Math.max(0, Math.round(alpha * 0.95)));
-      g.moveTo(x - ux * tail * 0.52, y - uy * tail * 0.52);
-      g.lineTo(x + ux * this.hexSize * 0.08, y + uy * this.hexSize * 0.08);
-      g.stroke();
-      g.fillColor = he ? new Color(255, 174, 103, Math.max(0, alpha)) : new Color(255, 250, 190, Math.max(0, alpha));
-      g.circle(x, y, Math.max(2, this.hexSize * 0.045));
-      g.fill();
-    } else {
-      // Smoke stays unlit; smoke emission starts at deployment.
-      g.lineWidth = radius;
-      g.strokeColor = new Color(135, 137, 132, Math.round(alpha * 0.18));
-      g.moveTo(x - ux * tail, y - uy * tail);
-      g.lineTo(x, y);
-      g.stroke();
-      const halfLength = radius * 1.6;
-      g.fillColor = new Color(79, 82, 77, alpha);
-      g.moveTo(x + ux * halfLength, y + uy * halfLength);
-      g.lineTo(x + rx * radius, y + ry * radius);
-      g.lineTo(x - ux * halfLength, y - uy * halfLength);
-      g.lineTo(x - rx * radius, y - ry * radius);
-      g.close();
-      g.fill();
-      g.lineWidth = Math.max(0.6, radius * 0.45);
-      g.strokeColor = new Color(171, 173, 164, Math.round(alpha * 0.65));
-      g.moveTo(x - ux * radius, y - uy * radius);
-      g.lineTo(x + ux * radius, y + uy * radius);
-      g.stroke();
-    }
-
-    if (tr.phase === 'ricochet') {
-      this.drawProjectileSpark(g, tr.impactX, tr.impactY, tr, p);
-      g.strokeColor = new Color(255, 226, 120, Math.max(0, Math.round(150 * (1 - p))));
-      g.lineWidth = Math.max(1, this.hexSize * 0.018);
-      g.moveTo(tr.impactX + rx * this.hexSize * 0.08, tr.impactY + ry * this.hexSize * 0.08);
-      g.lineTo(tr.impactX - rx * this.hexSize * 0.08, tr.impactY - ry * this.hexSize * 0.08);
-      g.stroke();
-    }
-    if (tr.phase === 'overpenetration') {
-      this.drawProjectileSpark(g, tr.exitX, tr.exitY, tr, p * 0.72);
-      const jetFade = Math.max(0, 1 - p);
-      g.strokeColor = new Color(255, 116, 38, Math.round(225 * jetFade));
-      g.lineWidth = Math.max(2, this.hexSize * 0.03);
-      for (let i = -1; i <= 1; i++) {
-        const spread = i * this.hexSize * 0.055 * p;
-        g.moveTo(x - ux * this.hexSize * 0.16 + rx * spread, y - uy * this.hexSize * 0.16 + ry * spread);
-        g.lineTo(x + ux * this.hexSize * 0.12 + rx * spread, y + uy * this.hexSize * 0.12 + ry * spread);
-        g.stroke();
-      }
-    }
+    drawProjectileTraceVfx(tr, p, this.hexSize);
   }
 
   private drawProjectileSpark(g: Graphics, x: number, y: number, tr: ProjectileTrace, p: number) {
-    const alpha = Math.max(0, Math.round(255 * (1 - Math.min(1, p * 2.5))));
-    if (alpha <= 0) return;
-    const rays = 7;
-    const base = this.hexSize * 0.28 * (1 + p * 0.5);
-    for (let i = 0; i < rays; i++) {
-      const a = ((tr.seed + i * 53) % 360) * Math.PI / 180;
-      const len = base * (0.35 + ((tr.seed >>> (i % 8)) & 7) / 10);
-      g.strokeColor = i % 2 === 0
-        ? new Color(255, 238, 150, alpha)
-        : new Color(255, 126, 36, Math.round(alpha * 0.78));
-      g.lineWidth = Math.max(1, this.hexSize * 0.014);
-      g.moveTo(x, y);
-      g.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
-      g.stroke();
-    }
-    g.fillColor = new Color(255, 248, 190, alpha);
-    g.circle(x, y, Math.max(2, this.hexSize * 0.055));
-    g.fill();
+    drawProjectileSparkVfx(g, x, y, tr.seed, p, this.hexSize);
   }
 
   private drawProjectilePenetration(g: Graphics, tr: ProjectileTrace, p: number) {
-    const alpha = Math.max(0, Math.round(255 * (1 - p)));
-    const sparkLength = this.hexSize * (0.20 + p * 0.30);
-    const x = tr.impactX;
-    const y = tr.impactY;
-    const ux = tr.ux;
-    const uy = tr.uy;
-    const rx = uy;
-    const ry = -ux;
-
-    // Compact metal sparks and an entry hole replace the old orange cone. The
-    // cone looked like a second muzzle flash attached to the struck vehicle.
-    const rays = 9;
-    for (let i = 0; i < rays; i++) {
-      const spread = (this.seededUnit(tr.seed, 140 + i) - 0.5) * Math.PI * 1.25;
-      const forward = -0.25 - this.seededUnit(tr.seed, 160 + i) * 0.75;
-      const sx = ux * forward + rx * Math.sin(spread);
-      const sy = uy * forward + ry * Math.sin(spread);
-      const mag = Math.max(0.01, Math.hypot(sx, sy));
-      const len = sparkLength * (0.45 + this.seededUnit(tr.seed, 180 + i) * 0.75);
-      g.strokeColor = i % 3 === 0
-        ? new Color(255, 250, 210, alpha)
-        : new Color(255, 158, 48, Math.round(alpha * 0.82));
-      g.lineWidth = Math.max(1, this.hexSize * (i % 3 === 0 ? 0.018 : 0.012));
-      g.moveTo(x, y);
-      g.lineTo(x + sx / mag * len, y + sy / mag * len);
-      g.stroke();
-    }
-
-    g.strokeColor = new Color(255, 212, 112, Math.round(alpha * 0.55));
-    g.lineWidth = Math.max(1, this.hexSize * 0.014);
-    g.circle(x, y, this.hexSize * (0.10 + p * 0.19));
-    g.stroke();
-    g.fillColor = new Color(48, 42, 35, Math.round(alpha * 0.90));
-    g.circle(x, y, Math.max(2.5, this.hexSize * 0.052));
-    g.fill();
-    g.fillColor = new Color(255, 250, 218, alpha);
-    g.circle(x - ux * this.hexSize * 0.012, y - uy * this.hexSize * 0.012, Math.max(1.5, this.hexSize * 0.022));
-    g.fill();
+    drawProjectilePenetrationVfx(g, tr, p, this.hexSize);
   }
 
   private clearProjectileTraces() {
@@ -10875,93 +10033,8 @@ export class BattleScene extends Component {
   }
 
   private drawMachineGunBurst(b: MachineGunBurst, p: number) {
-    const g = b.g;
     this.placeProjectileTraceNode(b.node);
-    g.clear();
-
-    const dist = Math.hypot(b.targetX - b.startX, b.targetY - b.startY);
-    if (dist <= 1) return;
-    const nx = -b.uy;
-    const ny = b.ux;
-    const shots = 15;
-    const maxScatterAngle = 7 * Math.PI / 180;
-    const maxPerpByAngle = Math.tan(maxScatterAngle) * dist;
-    const maxPerp = Math.min(this.hexSize * 0.42, maxPerpByAngle);
-    const endpoints = orderMachineGunBurstEndpointsByLateralOffset(
-      Array.from({ length: shots }, (_, shotIndex) => {
-        const r0 = this.seededUnit(b.seed, shotIndex * 4 + 0);
-        const r1 = this.seededUnit(b.seed, shotIndex * 4 + 1);
-        const r2 = this.seededUnit(b.seed, shotIndex * 4 + 2);
-        const r3 = this.seededUnit(b.seed, shotIndex * 4 + 3);
-        const endPerp = (r0 - 0.5) * 2 * maxPerp;
-        const endForward = (r3 - 0.5) * this.hexSize * 0.18;
-        return {
-          x: b.targetX + b.ux * endForward + nx * endPerp,
-          y: b.targetY + b.uy * endForward + ny * endPerp,
-          lateralOffset: endPerp,
-          shotIndex,
-          r1,
-          r2,
-          r3,
-        };
-      }),
-    );
-
-    for (let sequenceIndex = 0; sequenceIndex < endpoints.length; sequenceIndex++) {
-      const endpoint = endpoints[sequenceIndex];
-      const shotStart = sequenceIndex * 0.035;
-      const shotP = (p - shotStart) / 0.36;
-      if (shotP < 0 || shotP > 1) continue;
-
-      const { x: endX, y: endY, r1, r2, r3 } = endpoint;
-      const shotDx = endX - b.startX;
-      const shotDy = endY - b.startY;
-      const shotLen = Math.hypot(shotDx, shotDy) || 1;
-      const shotUx = shotDx / shotLen;
-      const shotUy = shotDy / shotLen;
-      const travel = Math.min(1, shotP * 2.25);
-      const headX = b.startX + shotDx * travel;
-      const headY = b.startY + shotDy * travel;
-      const tail = this.hexSize * (0.54 + r1 * 0.36);
-      const distanceFromMuzzle = shotLen * travel;
-      const glowTail = clampMachineGunTracerTail(tail * 1.08, distanceFromMuzzle);
-      const coreTail = clampMachineGunTracerTail(tail, distanceFromMuzzle);
-      const fade = Math.max(0, Math.min(1, (1 - shotP) / 0.55));
-      const alpha = Math.round(255 * Math.min(1, shotP * 7) * fade);
-      if (alpha <= 0) continue;
-
-      g.lineWidth = Math.max(2.2, this.hexSize * 0.038);
-      g.strokeColor = new Color(255, 186, 44, Math.round(alpha * 0.72));
-      g.moveTo(headX - shotUx * glowTail, headY - shotUy * glowTail);
-      g.lineTo(headX + shotUx * this.hexSize * 0.04, headY + shotUy * this.hexSize * 0.04);
-      g.stroke();
-
-      g.lineWidth = Math.max(1.4, this.hexSize * 0.022);
-      g.strokeColor = new Color(255, 244, 150, alpha);
-      g.moveTo(headX - shotUx * coreTail, headY - shotUy * coreTail);
-      g.lineTo(headX, headY);
-      g.stroke();
-
-      if (travel > 0.9) {
-        const dustP = Math.min(1, (travel - 0.9) / 0.1);
-        const dustAlpha = Math.round((b.hit ? 210 : 165) * (1 - dustP) * fade);
-        if (dustAlpha > 0) {
-          const impactJitter = (r2 - 0.5) * this.hexSize * 0.08;
-          const dustX = endX + nx * impactJitter + shotUx * this.hexSize * 0.08 * dustP;
-          const dustY = endY + ny * impactJitter + shotUy * this.hexSize * 0.08 * dustP;
-          g.fillColor = new Color(164, 136, 88, dustAlpha);
-          g.circle(dustX, dustY, this.hexSize * (0.075 + dustP * 0.07));
-          g.fill();
-
-          g.strokeColor = new Color(255, 224, 120, Math.round(dustAlpha * 0.86));
-          g.lineWidth = Math.max(1.2, this.hexSize * 0.014);
-          const sparkLen = this.hexSize * (0.10 + r3 * 0.08) * (1 - dustP);
-          g.moveTo(dustX - nx * sparkLen, dustY - ny * sparkLen);
-          g.lineTo(dustX + nx * sparkLen, dustY + ny * sparkLen);
-          g.stroke();
-        }
-      }
-    }
+    drawMachineGunBurstVfx(b, p, this.hexSize);
   }
 
   private clearMachineGunBursts() {
@@ -10984,41 +10057,8 @@ export class BattleScene extends Component {
   }
 
   private drawInfantryBulletVolley(volley: InfantryBulletVolley, p: number) {
-    const g = volley.g;
     this.placeProjectileTraceNode(volley.node);
-    g.clear();
-
-    // Three short rounds per rifle make the supplied burst audio read clearly,
-    // while every round stays on its soldier's parallel lane.
-    for (let round = 0; round < 3; round++) {
-      const roundP = (p - round * 0.13) / 0.74;
-      if (roundP < 0 || roundP > 1) continue;
-      const travel = Math.min(1, roundP * 1.55);
-      const fade = Math.max(0, Math.min(1, (1 - roundP) / 0.32));
-      const alpha = Math.round(255 * Math.min(1, roundP * 10) * fade);
-      if (alpha <= 0) continue;
-
-      for (const lane of volley.lanes) {
-        const dx = lane.targetX - lane.startX;
-        const dy = lane.targetY - lane.startY;
-        const headX = lane.startX + dx * travel;
-        const headY = lane.startY + dy * travel;
-        const distanceFromMuzzle = Math.hypot(dx, dy) * travel;
-        const tail = clampMachineGunTracerTail(this.hexSize * 0.44, distanceFromMuzzle);
-
-        g.lineWidth = Math.max(2, this.hexSize * 0.032);
-        g.strokeColor = new Color(255, 178, 38, Math.round(alpha * 0.68));
-        g.moveTo(headX - volley.ux * tail * 1.15, headY - volley.uy * tail * 1.15);
-        g.lineTo(headX + volley.ux * this.hexSize * 0.035, headY + volley.uy * this.hexSize * 0.035);
-        g.stroke();
-
-        g.lineWidth = Math.max(1.2, this.hexSize * 0.018);
-        g.strokeColor = new Color(255, 246, 164, alpha);
-        g.moveTo(headX - volley.ux * tail, headY - volley.uy * tail);
-        g.lineTo(headX, headY);
-        g.stroke();
-      }
-    }
+    drawInfantryBulletVolleyVfx(volley, p, this.hexSize);
   }
 
   private clearInfantryBulletVolleys() {
@@ -11117,137 +10157,8 @@ export class BattleScene extends Component {
   }
 
   private drawInfantryRocketTrace(trace: InfantryRocketTrace) {
-    const g = trace.g;
     this.placeProjectileTraceNode(trace.node);
-    g.clear();
-    const launchAge = trace.t;
-    const nx = -trace.uy;
-    const ny = trace.ux;
-
-    // A short launcher tube makes it unambiguous which single squad member
-    // fired, without changing any infantry sprite or formation facing.
-    if (launchAge < 0.20) {
-      const fade = 1 - launchAge / 0.20;
-      const tubeBackX = trace.startX - trace.ux * this.hexSize * 0.28;
-      const tubeBackY = trace.startY - trace.uy * this.hexSize * 0.28;
-      g.lineWidth = Math.max(3, this.hexSize * 0.050);
-      g.strokeColor = new Color(38, 42, 29, Math.round(245 * fade));
-      g.moveTo(tubeBackX, tubeBackY);
-      g.lineTo(trace.startX, trace.startY);
-      g.stroke();
-      g.lineWidth = Math.max(1.2, this.hexSize * 0.018);
-      g.strokeColor = new Color(151, 144, 98, Math.round(230 * fade));
-      g.moveTo(tubeBackX, tubeBackY);
-      g.lineTo(trace.startX, trace.startY);
-      g.stroke();
-
-      const flash = Math.max(0, 1 - launchAge / 0.11);
-      if (flash > 0) {
-        g.fillColor = new Color(255, 247, 196, Math.round(255 * flash));
-        g.circle(trace.startX + trace.ux * this.hexSize * 0.035, trace.startY + trace.uy * this.hexSize * 0.035, this.hexSize * (0.055 + flash * 0.045));
-        g.fill();
-        for (let i = 0; i < 5; i++) {
-          const back = this.hexSize * (0.14 + i * 0.065);
-          const spread = (this.seededUnit(trace.seed, 20 + i) - 0.5) * this.hexSize * 0.22 * (i / 4);
-          const x = tubeBackX - trace.ux * back + nx * spread;
-          const y = tubeBackY - trace.uy * back + ny * spread;
-          g.fillColor = new Color(157, 143, 112, Math.round((150 - i * 16) * flash));
-          g.circle(x, y, this.hexSize * (0.055 + i * 0.018));
-          g.fill();
-        }
-      }
-    }
-
-    if (trace.t < trace.flightDur) {
-      const launchDelay = 0.055;
-      const travel = Math.max(0, Math.min(1, (trace.t - launchDelay) / Math.max(0.01, trace.flightDur - launchDelay)));
-      if (travel <= 0) return;
-      const headX = trace.startX + (trace.endX - trace.startX) * travel;
-      const headY = trace.startY + (trace.endY - trace.startY) * travel;
-      const travelled = Math.hypot(headX - trace.startX, headY - trace.startY);
-      const smokeCount = 9;
-      for (let i = 0; i < smokeCount; i++) {
-        const alongP = (i + 0.35) / smokeCount;
-        if (alongP > travel) continue;
-        const ageBehindHead = travel - alongP;
-        const alpha = Math.round(170 * Math.max(0, 1 - ageBehindHead * 1.65) * Math.min(1, alongP * 8));
-        const jitter = (this.seededUnit(trace.seed, 40 + i) - 0.5) * this.hexSize * 0.075;
-        const x = trace.startX + (trace.endX - trace.startX) * alongP + nx * jitter;
-        const y = trace.startY + (trace.endY - trace.startY) * alongP + ny * jitter;
-        g.fillColor = new Color(210, 207, 190, alpha);
-        g.circle(x, y, this.hexSize * (0.045 + this.seededUnit(trace.seed, 60 + i) * 0.035));
-        g.fill();
-      }
-      const body = Math.min(this.hexSize * 0.14, travelled);
-      g.lineWidth = Math.max(3, this.hexSize * 0.040);
-      g.strokeColor = new Color(44, 42, 31, 250);
-      g.moveTo(headX - trace.ux * body, headY - trace.uy * body);
-      g.lineTo(headX, headY);
-      g.stroke();
-      g.fillColor = new Color(255, 246, 188, 255);
-      g.circle(headX, headY, Math.max(2, this.hexSize * 0.035));
-      g.fill();
-      return;
-    }
-
-    const impactAge = trace.t - trace.flightDur;
-    const impactX = trace.mode === 'miss' ? trace.endX : trace.impactX;
-    const impactY = trace.mode === 'miss' ? trace.endY : trace.impactY;
-    if (trace.mode === 'miss') {
-      const fade = Math.max(0, 1 - impactAge / 0.48);
-      g.fillColor = new Color(121, 101, 72, Math.round(155 * fade));
-      for (let i = 0; i < 5; i++) {
-        const angle = this.seededUnit(trace.seed, 80 + i) * Math.PI * 2;
-        const radius = this.hexSize * impactAge * (0.16 + i * 0.055);
-        g.circle(impactX + Math.cos(angle) * radius, impactY + Math.sin(angle) * radius, this.hexSize * (0.065 + impactAge * 0.09));
-        g.fill();
-      }
-      return;
-    }
-
-    const flashFade = Math.max(0, 1 - impactAge / 0.24);
-    const coreRadius = this.hexSize * (0.075 + Math.min(impactAge, 0.18) * 0.28);
-    if (flashFade > 0) {
-      g.fillColor = new Color(255, 247, 198, Math.round(255 * flashFade));
-      g.circle(impactX, impactY, coreRadius);
-      g.fill();
-      const rayCount = trace.mode === 'ricochet' ? 11 : 8;
-      for (let i = 0; i < rayCount; i++) {
-        const base = trace.mode === 'ricochet'
-          ? Math.atan2(trace.bounceUy, trace.bounceUx) + (this.seededUnit(trace.seed, 100 + i) - 0.5) * 1.05
-          : this.seededUnit(trace.seed, 100 + i) * Math.PI * 2;
-        const length = this.hexSize * (0.12 + this.seededUnit(trace.seed, 120 + i) * 0.22) * flashFade;
-        g.strokeColor = new Color(255, i % 2 ? 156 : 231, 64, Math.round(235 * flashFade));
-        g.lineWidth = Math.max(1, this.hexSize * 0.015);
-        g.moveTo(impactX, impactY);
-        g.lineTo(impactX + Math.cos(base) * length, impactY + Math.sin(base) * length);
-        g.stroke();
-      }
-    }
-
-    if (trace.mode === 'ricochet' && impactAge < 0.28) {
-      const travel = impactAge / 0.28;
-      const x = impactX + trace.bounceUx * this.hexSize * 0.52 * travel;
-      const y = impactY + trace.bounceUy * this.hexSize * 0.52 * travel;
-      g.strokeColor = new Color(255, 174, 46, Math.round(230 * (1 - travel)));
-      g.lineWidth = Math.max(2, this.hexSize * 0.025);
-      g.moveTo(x - trace.bounceUx * this.hexSize * 0.14, y - trace.bounceUy * this.hexSize * 0.14);
-      g.lineTo(x, y);
-      g.stroke();
-      return;
-    }
-
-    if (trace.mode === 'penetration') {
-      const smokeFade = Math.max(0, 1 - impactAge / 0.58);
-      if (smokeFade > 0) {
-        g.fillColor = new Color(35, 31, 27, Math.round(145 * smokeFade));
-        g.circle(impactX - trace.ux * this.hexSize * 0.03, impactY - trace.uy * this.hexSize * 0.03 + impactAge * this.hexSize * 0.12, this.hexSize * (0.08 + impactAge * 0.12));
-        g.fill();
-        g.fillColor = new Color(255, 112, 28, Math.round(210 * Math.max(0, 1 - impactAge / 0.30)));
-        g.circle(impactX, impactY, this.hexSize * 0.055);
-        g.fill();
-      }
-    }
+    drawInfantryRocketTraceVfx(trace, this.hexSize);
   }
 
   private clearInfantryRocketTraces() {
@@ -11335,55 +10246,8 @@ export class BattleScene extends Component {
   }
 
   private drawSniperBulletTrace(trace: SniperBulletTrace, p: number) {
-    const g = trace.g;
     this.placeProjectileTraceNode(trace.node);
-    g.clear();
-    const flightEnd = 0.68;
-
-    if (p < flightEnd) {
-      const travel = p / flightEnd;
-      const headX = trace.startX + (trace.targetX - trace.startX) * travel;
-      const headY = trace.startY + (trace.targetY - trace.startY) * travel;
-      const distanceFromMuzzle = Math.hypot(trace.targetX - trace.startX, trace.targetY - trace.startY) * travel;
-      const tail = clampMachineGunTracerTail(this.hexSize * 0.72, distanceFromMuzzle);
-      const alpha = Math.round(255 * Math.min(1, travel * 10));
-
-      g.lineWidth = Math.max(2.6, this.hexSize * 0.042);
-      g.strokeColor = new Color(255, 154, 28, Math.round(alpha * 0.72));
-      g.moveTo(headX - trace.ux * tail * 1.18, headY - trace.uy * tail * 1.18);
-      g.lineTo(headX + trace.ux * this.hexSize * 0.05, headY + trace.uy * this.hexSize * 0.05);
-      g.stroke();
-      g.lineWidth = Math.max(1.4, this.hexSize * 0.021);
-      g.strokeColor = new Color(255, 250, 188, alpha);
-      g.moveTo(headX - trace.ux * tail, headY - trace.uy * tail);
-      g.lineTo(headX, headY);
-      g.stroke();
-
-      if (p < 0.12) {
-        const flash = 1 - p / 0.12;
-        g.fillColor = new Color(255, 230, 112, Math.round(230 * flash));
-        g.circle(trace.startX, trace.startY, this.hexSize * (0.06 + flash * 0.05));
-        g.fill();
-      }
-      return;
-    }
-
-    const impactP = (p - flightEnd) / (1 - flightEnd);
-    const alpha = Math.round(255 * (1 - impactP));
-    const nx = -trace.uy;
-    const ny = trace.ux;
-    g.fillColor = new Color(255, 238, 146, alpha);
-    g.circle(trace.targetX, trace.targetY, this.hexSize * (0.055 + impactP * 0.09));
-    g.fill();
-    for (let i = 0; i < 6; i++) {
-      const along = (i % 2 === 0 ? 1 : -1) * this.hexSize * (0.10 + impactP * 0.10);
-      const side = (i - 2.5) * this.hexSize * 0.025;
-      g.strokeColor = new Color(255, i % 2 === 0 ? 226 : 150, 66, alpha);
-      g.lineWidth = Math.max(1, this.hexSize * 0.015);
-      g.moveTo(trace.targetX, trace.targetY);
-      g.lineTo(trace.targetX + trace.ux * along + nx * side, trace.targetY + trace.uy * along + ny * side);
-      g.stroke();
-    }
+    drawSniperBulletTraceVfx(trace, p, this.hexSize);
   }
 
   private clearSniperBulletTraces() {
@@ -11392,13 +10256,7 @@ export class BattleScene extends Component {
   }
 
   private seededUnit(seed: number, index: number): number {
-    let x = (seed + Math.imul(index + 1, 0x9e3779b1)) >>> 0;
-    x ^= x >>> 16;
-    x = Math.imul(x, 0x7feb352d) >>> 0;
-    x ^= x >>> 15;
-    x = Math.imul(x, 0x846ca68b) >>> 0;
-    x ^= x >>> 16;
-    return (x >>> 0) / 0xffffffff;
+    return vfxSeededUnit(seed, index);
   }
 
   private placeProjectileTraceNode(node: Node) {
@@ -11434,67 +10292,26 @@ export class BattleScene extends Component {
 
   private drawTrainCar(unit: Unit): void {
     if (!this.mission || !unit.trainCar) return;
-    const move = this.trainMoveAnimation?.moves.find(m => m.unit === unit);
-    const visible = this.isUnitVisible(unit) || !!move && this.isHexVisible(move.from);
-    let visual = this.trainVisuals.get(unit.id);
-    if (!visible) { if (visual) visual.node.active = false; return; }
-    const c = this.interpolatedPos(unit);
-    const angle = (dir: FireDirection) => this.directionScreenAngle(unit.pos, c, dir) * 180 / Math.PI - 90;
-    const trackPose = this.trainVisualPose(unit);
-    let hullAngle = trackPose?.angleDegrees ?? angle(unit.facing ?? 0);
-    if (move && !trackPose) {
-      const from = angle(move.fromFacing ?? move.toFacing), to = angle(move.toFacing);
-      const delta = ((to - from + 540) % 360) - 180;
-      hullAngle = from + delta * easeOutCubic(this.trainMoveAnimation!.t);
-    }
-    if (this.trainArt && (this.tankGraphics || this.mapNode)) {
-      if (!visual || !visual.node.isValid) {
-        visual = new ArmoredTrainVisual(this.tankGraphics?.node ?? this.mapNode!, this.trainArt, unit.trainCar.module, this.hexSize);
-        this.trainVisuals.set(unit.id, visual);
-      }
-      visual.node.active = true; visual.setHexRadius(this.hexSize);
-      visual.setPose({ x: c.x, y: c.y, angleDegrees: hullAngle + (trackPose ? 0 : (unit.wreckPose?.angle ?? 0) * 180 / Math.PI) });
-      const train = this.mission.trains?.find(t => t.id === unit.trainCar.trainId);
-      visual.setCouplerVisibility(false, false);
-      const following = train?.carriages[unit.trainCar.order + 1];
-      const followingPose = following && !train.separated && following.trainCar.presence === 'present'
-        && this.isUnitVisible(following) ? this.trainVisualPose(following) : null;
-      const followingArt = following && this.trainArt.manifest.modules.find(m => m.id === following.trainCar.module);
-      visual.setRearConnection(followingPose && followingArt
-        ? trainCouplingAnchor(this.trainArt.manifest, followingArt, followingPose, 'front', this.hexSize) : undefined);
-      const slot = unit.trainCar.module === 'panzerjaeger' ? 'anti_tank' : 'main_gun';
-      if (visual.getWeaponNode(slot)) {
-        const aim = this.currentEnemyTurretLerp(unit);
-        let weaponAngle = angle(this.currentTurretFacingFor(unit, unit.facing ?? 0));
-        if (aim) {
-          const from = angle(aim.from), to = angle(aim.to);
-          weaponAngle = from + (((to - from + 540) % 360) - 180) * aim.t;
-        } else if (unit.turretVisualTarget) weaponAngle = this.targetScreenAngle(unit.pos, unit.turretVisualTarget) * 180 / Math.PI - 90;
-        visual.setWeaponAngle(slot, weaponAngle);
-      }
-      if (visual.getWeaponNode('anti_aircraft')) visual.setWeaponAngle('anti_aircraft', angle(unit.trainCar.antiAircraftFacing ?? 3));
-      if (unit.destroyed && this.trainVisualDestroyed.get(unit.id) === false) {
-        for (const weapon of this.trainArt.manifest.modules.find(m => m.id === unit.trainCar.module)!.weapons) {
-          const source = visual.getWeaponNode(weapon.slotId)!;
-          const sprite = source.getComponent(Sprite), ui = source.getComponent(UITransform)!;
-          const thrown = new Node('TrainWeaponEjection'); thrown.layer = visual.node.layer;
-          visual.node.parent!.addChild(thrown);
-          const targetUI = thrown.addComponent(UITransform); targetUI.setAnchorPoint(ui.anchorPoint); targetUI.setContentSize(ui.contentSize);
-          const copy = thrown.addComponent(Sprite); copy.spriteFrame = sprite!.spriteFrame; copy.sizeMode = Sprite.SizeMode.CUSTOM; copy.trim = false;
-          thrown.setPosition(c.x + source.position.x, c.y + source.position.y, 0); thrown.angle = source.angle;
-          tween(thrown).to(.7, { position: new Vec3(thrown.position.x + this.hexSize * .7, thrown.position.y + this.hexSize, 0), angle: thrown.angle + 200, scale: new Vec3(.35, .35, .35) }).call(() => thrown.destroy()).start();
-        }
-      }
-      this.trainVisualDestroyed.set(unit.id, !!unit.destroyed);
-      // Body-only normal art avoids duplicating weapons baked into the old V1 wreck sheet.
-      visual.setDestroyed(!!unit.destroyed, true);
-      visual.bodyNode.getComponent(Sprite)!.color = unit.destroyed ? new Color(85, 85, 85, 255) : Color.WHITE;
-      return;
-    }
-    const g = this.g!;
-    g.fillColor = unit.destroyed ? new Color(70, 70, 70) : new Color(100, 115, 110);
-    g.strokeColor = Color.BLACK; g.lineWidth = 3;
-    g.roundRect(c.x - this.hexSize * .4, c.y - this.hexSize * .6, this.hexSize * .8, this.hexSize * 1.2, 5); g.fill(); g.stroke();
+    drawTrainCarHelper({
+      unit,
+      mission: this.mission,
+      hexSize: this.hexSize,
+      trainArt: this.trainArt,
+      trainMoveAnimation: this.trainMoveAnimation,
+      trainVisuals: this.trainVisuals,
+      trainVisualDestroyed: this.trainVisualDestroyed,
+      parentNode: this.tankGraphics?.node ?? this.mapNode ?? null,
+      fallbackGraphics: this.g,
+      easeOutCubic,
+      isUnitVisible: u => this.isUnitVisible(u),
+      isHexVisible: pos => this.isHexVisible(pos),
+      interpolatedPos: u => this.interpolatedPos(u),
+      directionScreenAngle: (pos, center, dir) => this.directionScreenAngle(pos, center, dir),
+      targetScreenAngle: (pos, target) => this.targetScreenAngle(pos, target),
+      trainVisualPose: u => this.trainVisualPose(u),
+      currentEnemyTurretLerp: u => this.currentEnemyTurretLerp(u),
+      currentTurretFacingFor: (u, fallback) => this.currentTurretFacingFor(u, fallback),
+    });
   }
 
   /** Uses the tank SAT wreck solver with fixed distance samples, without its speed penalty. */
@@ -11868,104 +10685,9 @@ export class BattleScene extends Component {
     const node = this.stukaBlastNode;
     const g = this.stukaBlastGraphics;
     if (!node || !g || !this.mapNode) return;
-
-    g.clear();
     node.active = true;
     const target = this.project(pass.target.q, pass.target.r);
-    const targetX = target.x;
-    const targetY = target.y;
-    const cannonStartT = pass.t - pass.cannonT;
-    const direction = pass.toX < pass.fromX ? -1 : 1;
-    const shots = 8;
-    const shotGap = 0.075;
-    const flightDur = 0.12;
-
-    for (let i = 0; i < shots; i++) {
-      const shotStart = i * shotGap;
-      const age = pass.cannonT - shotStart;
-      if (age < 0 || age > 0.78) continue;
-      const lateral = (this.seededUnit(pass.cannonSeed, i * 5) - 0.5) * this.hexSize * 0.52;
-      const forward = (this.seededUnit(pass.cannonSeed, i * 5 + 1) - 0.5) * this.hexSize * 0.30;
-      const impactX = targetX + lateral;
-      const impactY = targetY + forward;
-      const launchP = Math.max(0, Math.min(1, (cannonStartT + shotStart) / pass.dur));
-      const launchX = pass.fromX + (pass.toX - pass.fromX) * launchP;
-      const launchY = pass.y + (i % 2 === 0 ? -1 : 1) * this.hexSize * 0.13;
-
-      if (age <= flightDur) {
-        const travel = age / flightDur;
-        const headX = launchX + (impactX - launchX) * travel;
-        const headY = launchY + (impactY - launchY) * travel;
-        const dx = impactX - launchX;
-        const dy = impactY - launchY;
-        const len = Math.hypot(dx, dy) || 1;
-        const ux = dx / len;
-        const uy = dy / len;
-        const tail = Math.min(this.hexSize * 0.7, len * 0.30);
-        g.lineWidth = Math.max(2, this.hexSize * 0.035);
-        g.strokeColor = new Color(255, 166, 36, 218);
-        g.moveTo(headX - ux * tail, headY - uy * tail);
-        g.lineTo(headX, headY);
-        g.stroke();
-        g.lineWidth = Math.max(1, this.hexSize * 0.016);
-        g.strokeColor = new Color(255, 247, 176, 250);
-        g.moveTo(headX - ux * tail * 0.62, headY - uy * tail * 0.62);
-        g.lineTo(headX + ux * this.hexSize * 0.04, headY + uy * this.hexSize * 0.04);
-        g.stroke();
-        continue;
-      }
-
-      const impactAge = age - flightDur;
-      const sparkFade = Math.max(0, 1 - impactAge / 0.24);
-      const scorchFade = Math.max(0, 1 - impactAge / 0.66);
-      const impactSize = this.hexSize * (0.12 + Math.min(impactAge, 0.16) * 0.42);
-      if (scorchFade > 0) {
-        g.fillColor = new Color(24, 20, 17, Math.round(75 * scorchFade));
-        g.ellipse(impactX, impactY, impactSize * 1.45, impactSize * 0.70);
-        g.fill();
-      }
-      if (sparkFade <= 0) continue;
-
-      g.fillColor = new Color(255, 204, 62, Math.round(225 * sparkFade));
-      g.circle(impactX, impactY, impactSize);
-      g.fill();
-      g.fillColor = new Color(255, 249, 204, Math.round(255 * sparkFade));
-      g.circle(impactX, impactY, Math.max(1.5, impactSize * 0.42));
-      g.fill();
-      for (let ray = 0; ray < 6; ray++) {
-        const angle = (ray * Math.PI * 2 / 6) + this.seededUnit(pass.cannonSeed, i * 11 + ray + 2) * 0.5;
-        const length = impactSize * (1.8 + this.seededUnit(pass.cannonSeed, i * 13 + ray) * 1.5) * sparkFade;
-        g.strokeColor = ray % 2 === 0
-          ? new Color(255, 238, 142, Math.round(220 * sparkFade))
-          : new Color(255, 104, 28, Math.round(185 * sparkFade));
-        g.lineWidth = Math.max(1, this.hexSize * 0.012);
-        g.moveTo(impactX, impactY);
-        g.lineTo(impactX + Math.cos(angle) * length, impactY + Math.sin(angle) * length);
-        g.stroke();
-      }
-
-      // A few shells visibly glance away, selling the tank's armour without
-      // suggesting every round penetrates.
-      if (i % 3 === 1) {
-        const ricochetLife = Math.max(0, 1 - impactAge / 0.32);
-        const bounceAngle = direction > 0 ? -0.55 : Math.PI + 0.55;
-        const bounceLen = this.hexSize * 0.60 * ricochetLife;
-        g.strokeColor = new Color(255, 218, 104, Math.round(210 * ricochetLife));
-        g.lineWidth = Math.max(1, this.hexSize * 0.018);
-        g.moveTo(impactX, impactY);
-        g.lineTo(impactX + Math.cos(bounceAngle) * bounceLen, impactY + Math.sin(bounceAngle) * bounceLen);
-        g.stroke();
-      }
-    }
-
-    // A restrained pulse is enough to make the tank feel under sustained fire.
-    if (pass.cannonT < 0.72) {
-      const pulse = 0.5 + 0.5 * Math.sin(pass.cannonT * Math.PI * 22);
-      g.strokeColor = new Color(255, 244, 202, Math.round(42 * pulse));
-      g.lineWidth = Math.max(1, this.hexSize * 0.018);
-      g.ellipse(targetX, targetY, this.hexSize * 0.40, this.hexSize * 0.25);
-      g.stroke();
-    }
+    drawStukaCannonBurstVfx(g, pass, target.x, target.y, this.hexSize);
   }
 
   private drawStukaBlast(target: Axial, progress: number) {
@@ -11973,93 +10695,46 @@ export class BattleScene extends Component {
     const g = this.stukaBlastGraphics;
     if (!node || !g) return;
     const c = this.project(target.q, target.r);
-    const cx = c.x;
-    const cy = c.y;
-    g.clear();
     node.active = true;
-    const p = Math.max(0, Math.min(1, progress));
-    const expand = 1 - Math.pow(1 - p, 3);
-    const flash = Math.max(0, 1 - p / 0.32);
-    const fire = Math.max(0, 1 - Math.max(0, p - 0.08) / 0.72);
-    const smokeIn = Math.min(1, Math.max(0, (p - 0.10) / 0.28));
-    const smokeOut = Math.max(0, 1 - Math.max(0, p - 0.58) / 0.42);
-    const smoke = smokeIn * smokeOut;
-    const alpha = (value: number) => Math.max(0, Math.min(255, Math.round(value)));
-    // Overall blast presentation remains at 180% of its base animated radius.
-    const r = this.hexSize * (0.20 + expand * 0.48) * 1.8;
+    drawStukaBlastVfx(g, c.x, c.y, this.hexSize, progress);
+  }
 
-    // Ground dust and heavy brown-black smoke build behind the fireball.
-    for (let i = 0; i < 20; i++) {
-      const a = i * Math.PI * 2 / 20 + Math.sin(i * 7.31) * 0.10;
-      const radial = r * (0.36 + smokeIn * 0.34 + (i % 4) * 0.035);
-      const blobR = r * (0.105 + (i % 5) * 0.014 + smokeIn * 0.045);
-      const x = cx + Math.cos(a) * radial;
-      const y = cy + Math.sin(a) * radial;
-      const shade = 38 + (i % 4) * 13;
-      g.fillColor = new Color(
-        shade + 22,
-        Math.max(22, shade - 4),
-        Math.max(14, shade - 16),
-        alpha(205 * smoke),
-      );
-      g.circle(x, y, blobR);
-      g.fill();
-      g.fillColor = new Color(24, 22, 20, alpha(105 * smoke));
-      g.circle(x + blobR * 0.18, y + blobR * 0.16, blobR * 0.68);
-      g.fill();
-    }
-
-    // Fast incandescent jets and darker debris make the impact directional
-    // and irregular instead of reading as a geometric sun icon.
-    for (let i = 0; i < 24; i++) {
-      const a = i * Math.PI * 2 / 24 + Math.sin(i * 4.73) * 0.075;
-      const inner = r * (0.08 + (i % 3) * 0.018);
-      const outer = r * (0.56 + (i % 5) * 0.09) * (0.72 + flash * 0.28);
-      g.strokeColor = i % 3 === 0
-        ? new Color(255, 248, 185, alpha(255 * fire))
-        : new Color(255, 143 + (i % 4) * 18, 18, alpha(235 * fire));
-      g.lineWidth = Math.max(2, r * (i % 4 === 0 ? 0.052 : 0.026));
-      g.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
-      g.lineTo(cx + Math.cos(a) * outer, cy + Math.sin(a) * outer);
-      g.stroke();
-    }
-    for (let i = 0; i < 11; i++) {
-      const a = i * Math.PI * 2 / 11 + 0.19;
-      const inner = r * 0.48;
-      const outer = r * (0.76 + (i % 3) * 0.10);
-      g.strokeColor = new Color(48, 32, 22, alpha(175 * smoke));
-      g.lineWidth = Math.max(2, r * 0.025);
-      g.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
-      g.lineTo(cx + Math.cos(a) * outer, cy + Math.sin(a) * outer);
-      g.stroke();
-    }
-
-    // Overlapping lobes form an uneven orange-red fireball.
-    for (let i = 0; i < 15; i++) {
-      const a = i * Math.PI * 2 / 15 + Math.sin(i * 2.17) * 0.12;
-      const radial = r * (0.20 + (i % 4) * 0.025);
-      const blobR = r * (0.17 + (i % 3) * 0.025);
-      const hot = i % 3 === 0;
-      g.fillColor = hot
-        ? new Color(255, 190, 35, alpha(238 * fire))
-        : new Color(224, 66 + (i % 4) * 13, 15, alpha(220 * fire));
-      g.circle(cx + Math.cos(a) * radial, cy + Math.sin(a) * radial, blobR);
-      g.fill();
-    }
-
-    // White-hot center peaks immediately, then reveals the orange core.
-    g.fillColor = new Color(255, 116, 16, alpha(235 * fire));
-    g.circle(cx, cy, r * 0.31);
-    g.fill();
-    g.fillColor = new Color(255, 224, 82, alpha(250 * Math.max(fire, flash)));
-    g.circle(cx, cy, r * (0.19 + flash * 0.07));
-    g.fill();
-    g.fillColor = new Color(255, 255, 238, alpha(255 * flash));
-    g.circle(cx, cy, r * (0.10 + flash * 0.08));
-    g.fill();
+  private sampleTurnWait() {
+    const recorder = this.playtest;
+    if (!recorder?.wait) return;
+    const wait = recorder.wait;
+    if (this.battleModalRoot || this.tileInspectModalRoot || this.combatLogReplayOpen
+        || this.pendingCombatLogReplay || this.diceShow?.ruleModalRoot || this.fireCheckEventUI?.ruleModalRoot
+        || (typeof document !== 'undefined' && document.hidden)) {
+      wait.mark('paused');
+    } else if (this.phase === 'player' && !this.isBusy() && this.outcome === 'ongoing') {
+      recorder.endWait('ready', this.playtestMoment());
+    } else if ((this.diceShow?.stage === 'hold' && (!this.diceShow.mg || this.diceShow.requireManualClose))
+        || this.fireCheckEventUI?.confirmButton.active || this.usCasualtyEventUI?.confirmButton.active
+        || (this.turnEndEventUI?.root.active && this.turnEndEventUI.confirmButton.active)) {
+      wait.mark('confirm');
+    } else if (this.campaignPanAnim) wait.mark('camera');
+    else if (this.turnTransition) wait.mark('transition');
+    else if (this.enemyDiceSortAnim) wait.mark('roll');
+    else if (this.enemyDiceResultHold) wait.mark('idleDice');
+    else if (this.anim || this.trainMoveAnimation || this.turretAimAnim) wait.mark('motion');
+    else if (this.regionalAIContinuation) wait.mark('regionalYield');
+    else if (this.diceShow || this.fireCheckEventUI || this.turnEndEventUI || this.usCasualtyEventUI
+        || this.precisionAimHoldCallback || this.airborneFlight || this.projectileTraces.length) wait.mark('result');
+    else wait.mark('other');
   }
 
   update(dt: number) {
+    if (this.mission?.areaProgress && !this.battleModalRoot && this.outcome === 'ongoing' && this.phase === 'player') {
+      if (this.mission.areaProgress.goals.some(g => g.offer === 'pending')) this.openAreaInvitation();
+      else if (!this.mission.areaProgress.continued && canSettleArea(this.mission)) this.openAreaSettlement();
+    }
+    if (this.playtest) {
+      const paused = this.battleModalRoot || this.tileInspectModalRoot || this.combatLogReplayOpen
+        || this.pendingCombatLogReplay || (typeof document !== 'undefined' && document.hidden);
+      this.playtest.tick(dt, paused ? 'paused' : this.phase === 'enemy' || this.phase === 'ally' ? 'ai'
+        : this.isBusy() && !this.campaignUpgradeChoiceRoot ? 'presentation' : 'player');
+    }
     if (this.trainMoveAnimation && !this.diceShow && !this.turretAimAnim) {
       const animation = this.trainMoveAnimation;
       animation.t = Math.min(1, animation.t + dt / animation.dur);
@@ -12098,7 +10773,11 @@ export class BattleScene extends Component {
       fogOfWarEnabled(GameSession.gameMode) || !!this.mission?.data.multiRegion);
     this.advanceEngineVibration(dt);
     this.advanceTankEngineExhaust(dt);
-    this.advanceTurnTransition(dt);
+    // Only advance non-interactive presentation clocks. AI budgets, rule callbacks,
+    // impact cues, confirmation panels and replay use their original time base.
+    const quick = this.fastAI && !GameSession.isPvp && this.phase !== 'player'
+      && !this.combatLogReplayOpen && !this.pendingCombatLogReplay;
+    this.advanceTurnTransition(quick ? dt * 2 : dt);
     this.advanceStukaFlyover(dt);
     this.advanceAirborneSupport(dt);
     // 浮字和移动动画独立推进：读档/胜负已决时也要让残留浮字自然淡出
@@ -12140,6 +10819,8 @@ export class BattleScene extends Component {
     if (this.usCasualtyEventUI) this.advanceUsCasualtyEventUI(dt);
 
     if (this.openPendingCombatLogReplayIfReady()) return;
+
+    if (quick && (this.phase === 'ally' || this.phase === 'enemy')) dt *= 2;
 
     if (this.turretAimAnim) {
       const a = this.turretAimAnim;
@@ -12353,6 +11034,10 @@ export class BattleScene extends Component {
         })) {
       finishManeuverSound();
       return;
+    }
+    if (!GameSession.isPvp && this.mission?.data?.objective?.type === 'area' && this.outcome === 'ongoing') {
+      this.outcome = this.computeOutcome();
+      this.updateOutcomeOverlay();
     }
     this.redraw();
     if (GameSession.isPvp) {
@@ -12695,46 +11380,14 @@ export class BattleScene extends Component {
   }
 
   private drawFieldBrushOverlay(cx: number, cy: number, size: number, tile: Tile) {
-    const g = this.g!;
-    const seedRaw =
-      ((tile.pos.q | 0) * 374761393 + (tile.pos.r | 0) * 668265263 + 0x51f15eed) >>> 0;
-    const rng = new RNG(seedRaw === 0 ? 1 : seedRaw);
-    const innerR = size * 0.78;
-    const strokes = rng.intRange(70, 96);
-
-    g.lineWidth = Math.max(1, size * 0.016);
-    for (let i = 0; i < strokes; i++) {
-      const rPos = Math.sqrt(rng.next()) * innerR;
-      const theta = rng.next() * Math.PI * 2;
-      const px = cx + Math.cos(theta) * rPos;
-      const py = cy + Math.sin(theta) * rPos;
-      const len = size * (0.065 + rng.next() * 0.085);
-      const a = -Math.PI / 2 + (rng.next() - 0.5) * 1.35;
-      const dx = Math.cos(a) * len * 0.5;
-      const dy = Math.sin(a) * len * 0.5;
-      const roll = rng.next();
-      g.strokeColor = roll < 0.32 ? FIELD_STROKE_LIGHT : roll < 0.78 ? FIELD_STROKE_DARK : FIELD_STROKE_MID;
-      g.moveTo(px - dx, py - dy);
-      g.lineTo(px + dx, py + dy);
-      g.stroke();
-    }
-
-    g.strokeColor = FIELD_EDGE_SHADE;
-    g.lineWidth = Math.max(2, size * 0.12);
-    this.traceHexPath(cx, cy, size * 0.965);
-    g.stroke();
-    g.lineWidth = 1;
+    drawFieldBrushOverlayVector(this.g!, cx, cy, size, tile, {
+      strokeLight: FIELD_STROKE_LIGHT,
+      strokeDark: FIELD_STROKE_DARK,
+      strokeMid: FIELD_STROKE_MID,
+      edgeShade: FIELD_EDGE_SHADE,
+    });
   }
 
-  /**
-   * 通用「hex 颗粒纹理叠加」：在格内叠"软斑 + 颗粒"两层，做出类似沙土 / 路面的质感。
-   * 调用方传入 5 色调色板 + seedSalt（避免不同地形共用 axial 种子时纹理重合）。
-   *
-   * - 1~2 个极低 alpha 的「软斑」（半径 0.32~0.50 size，24 边轻微抖动多边形）：模拟整体光照不均；
-   * - 12~18 个直径 4~12 px 的「颗粒」实心圆：3 色按 45% / 40% / 15% 概率随机；
-   * - 所有几何按 `axial (q,r) + seedSalt` 种子稳定 → 同格不抖动；
-   * - 颜色与基底差仅 ±25~30 → 保持基底主色，避免做"花斑"。
-   */
   private drawHexNoiseOverlay(
     cx: number,
     cy: number,
@@ -12749,124 +11402,21 @@ export class BattleScene extends Component {
     },
     seedSalt: number,
   ) {
-    const g = this.g!;
-    const seedRaw =
-      ((tile.pos.q | 0) * 374761393 + (tile.pos.r | 0) * 668265263 + (seedSalt | 0)) >>> 0;
-    const rng = new RNG(seedRaw === 0 ? 1 : seedRaw);
-
-    /** 颗粒 / 斑块中心允许的最大距格心半径（避免压住六角格线，内切圆 ≈ size·0.866） */
-    const innerR = size * 0.82;
-
-    // ---- 1) 软斑：1~2 个大半径（0.32~0.50 size）、24 边轻微抖动多边形、alpha 仅 55 ----
-    const softN = rng.intRange(1, 2);
-    for (let i = 0; i < softN; i++) {
-      const col = rng.next() < 0.5 ? palette.softLight : palette.softDark;
-      const r0 = size * (0.16 + rng.next() * 0.18);
-      const rPosMax = Math.max(0, innerR - r0 * 0.3);
-      const rPos = Math.sqrt(rng.next()) * rPosMax;
-      const theta = rng.next() * Math.PI * 2;
-      const px = cx + rPos * Math.cos(theta);
-      const py = cy + rPos * Math.sin(theta);
-      const segs = 24;
-      g.fillColor = col;
-      for (let k = 0; k < segs; k++) {
-        const a = (k / segs) * Math.PI * 2;
-        const rr = r0 * (0.92 + 0.16 * rng.next());
-        const x = px + rr * Math.cos(a);
-        const y = py + rr * Math.sin(a);
-        if (k === 0) g.moveTo(x, y);
-        else g.lineTo(x, y);
-      }
-      g.close();
-      g.fill();
-    }
-
-    // ---- 2) 颗粒噪声：12~18 个 2.0~6.0 px 实心圆，3 色按概率随机 ----
-    const noiseN = rng.intRange(12, 18);
-    for (let i = 0; i < noiseN; i++) {
-      const rr = 2.0 + rng.next() * 4.0;
-      const rPosMax = Math.max(0, innerR - rr);
-      const rPos = Math.sqrt(rng.next()) * rPosMax;
-      const theta = rng.next() * Math.PI * 2;
-      const px = cx + rPos * Math.cos(theta);
-      const py = cy + rPos * Math.sin(theta);
-      const v = rng.next();
-      const col = v < 0.45 ? palette.gritLight : v < 0.85 ? palette.gritDark : palette.gritMid;
-      g.fillColor = col;
-      g.circle(px, py, rr);
-      g.fill();
-    }
+    drawHexNoiseOverlayVector(this.g!, cx, cy, size, tile, palette, seedSalt);
   }
 
   /** 泥地纹理叠加：mud 基底之上的细颗粒沙土感（详见 `drawHexNoiseOverlay`） */
   private drawMudOverlay(cx: number, cy: number, size: number, tile: Tile) {
-    const g = this.g!;
-    const seedRaw =
-      ((tile.pos.q | 0) * 1103515245 + (tile.pos.r | 0) * 12345 + 0x2f6e2b1) >>> 0;
-    const rng = new RNG(seedRaw === 0 ? 1 : seedRaw);
-    const innerR = size * 0.76;
-
-    this.drawHexNoiseOverlay(
-      cx,
-      cy,
-      size,
-      tile,
-      {
-        softLight: MUD_SOFT_LIGHT,
-        softDark: MUD_SOFT_DARK,
-        gritLight: MUD_GRIT_LIGHT,
-        gritDark: MUD_GRIT_DARK,
-        gritMid: MUD_GRIT_MID,
-      },
-      0x12345678,
-    );
-
-    g.lineWidth = 0;
-    for (let i = 0; i < 7; i++) {
-      const rPos = Math.sqrt(rng.next()) * innerR;
-      const theta = rng.next() * Math.PI * 2;
-      const px = cx + Math.cos(theta) * rPos;
-      const py = cy + Math.sin(theta) * rPos;
-      const rx = size * (0.12 + rng.next() * 0.15);
-      const ry = size * (0.045 + rng.next() * 0.08);
-      const a0 = rng.next() * Math.PI * 2;
-      const segs = 18;
-      g.fillColor = rng.next() < 0.55 ? MUD_SMEAR_DARK : MUD_SMEAR_LIGHT;
-      for (let k = 0; k < segs; k++) {
-        const a = (k / segs) * Math.PI * 2;
-        const rr = 0.82 + rng.next() * 0.28;
-        const lx = Math.cos(a) * rx * rr;
-        const ly = Math.sin(a) * ry * rr;
-        const x = px + lx * Math.cos(a0) - ly * Math.sin(a0);
-        const y = py + lx * Math.sin(a0) + ly * Math.cos(a0);
-        if (k === 0) g.moveTo(x, y);
-        else g.lineTo(x, y);
-      }
-      g.close();
-      g.fill();
-    }
-
-    g.lineWidth = Math.max(1, size * 0.018);
-    for (let i = 0; i < 34; i++) {
-      const rPos = Math.sqrt(rng.next()) * innerR;
-      const theta = rng.next() * Math.PI * 2;
-      const px = cx + Math.cos(theta) * rPos;
-      const py = cy + Math.sin(theta) * rPos;
-      const len = size * (0.05 + rng.next() * 0.13);
-      const a = rng.next() * Math.PI * 2;
-      const dx = Math.cos(a) * len * 0.5;
-      const dy = Math.sin(a) * len * 0.5;
-      g.strokeColor = rng.next() < 0.62 ? MUD_SMEAR_LIGHT : MUD_SMEAR_DARK;
-      g.moveTo(px - dx, py - dy);
-      g.lineTo(px + dx, py + dy);
-      g.stroke();
-    }
-
-    g.strokeColor = MUD_EDGE_SHADE;
-    g.lineWidth = Math.max(3, size * 0.12);
-    this.traceHexPath(cx, cy, size * 0.965);
-    g.stroke();
-    g.lineWidth = 1;
+    drawMudOverlayVector(this.g!, cx, cy, size, tile, {
+      softLight: MUD_SOFT_LIGHT,
+      softDark: MUD_SOFT_DARK,
+      gritLight: MUD_GRIT_LIGHT,
+      gritDark: MUD_GRIT_DARK,
+      gritMid: MUD_GRIT_MID,
+      smearLight: MUD_SMEAR_LIGHT,
+      smearDark: MUD_SMEAR_DARK,
+      edgeShade: MUD_EDGE_SHADE,
+    });
   }
 
   /** 公路格纹理叠加：road 基底之上的浅灰路面碎屑感（与泥地同算法、不同色板 + 不同种子盐值） */
@@ -12913,41 +11463,15 @@ export class BattleScene extends Component {
         { circle: [x - r * .1, y + r * .06, r] },
         { circle: [x + r * .2, y - r * .04, r * .8] });
     }
-    const g = this.g!;
-    const winter = this.usesWinterTerrainVisuals();
-    const look = europeanTerrainLook(this.mission?.data);
-    if (look === 'winter_bare') {
-      this.drawBareWinterBranches(x, y, r);
-      return;
-    }
-    const foliage = seasonalFoliageRGB(look);
-    const foliageColor = (i: number) => new Color(...foliage[i], 255);
-    const sh = r * 0.42;
-    g.lineWidth = 0;
-    g.fillColor = FOREST_SHADE;
-    g.circle(x - sh, y - sh, r * 0.92);
-    g.fill();
-    g.fillColor = winter ? new Color(66, 47, 34, 255) : foliageColor(0);
-    g.circle(x - r * 0.1, y + r * 0.06, r);
-    g.fill();
-    g.fillColor = winter ? new Color(102, 75, 52, 255) : foliageColor(1);
-    g.circle(x + r * 0.2, y - r * 0.04, r * 0.8);
-    g.fill();
-    g.fillColor = winter ? new Color(145, 112, 78, 255) : foliageColor(2);
-    g.circle(x, y, r * 0.52);
-    g.fill();
-    if (winter) {
-      g.fillColor = new Color(235, 242, 244, 225);
-      for (const fleck of [
-        { ox: -0.24, oy: 0.28, scale: 0.09 },
-        { ox: 0.08, oy: 0.31, scale: 0.07 },
-        { ox: 0.28, oy: 0.12, scale: 0.08 },
-      ]) {
-        g.circle(x + r * fleck.ox, y + r * fleck.oy, r * fleck.scale);
-        g.fill();
-      }
-    }
-    g.lineWidth = 1;
+    drawOneTreeClumpVector(
+      this.g!,
+      x,
+      y,
+      r,
+      this.usesWinterTerrainVisuals(),
+      europeanTerrainLook(this.mission?.data),
+      FOREST_SHADE,
+    );
   }
 
   /**
@@ -13059,314 +11583,51 @@ export class BattleScene extends Component {
       // The inspector adds the same roof sprites after its Graphics preview.
       return;
     }
-    const g = this.g!;
-
-    // ---- 1) 伪随机种子：基于 axial (q,r) 稳定到「同一格永远同样的布置」 ----
-    const seedRaw =
-      ((tile.pos.q | 0) * 374761393 + (tile.pos.r | 0) * 668265263 + 0x9e3779b9) >>> 0;
-    const rng = new RNG(seedRaw === 0 ? 1 : seedRaw);
-
-    // ---- 2) 使用与预制公路贴图相同的圆弧 / 路口轮廓计算净空 ----
-    const roads = tile.roads;
-    const roadVariant = europeanRoadVariantIndex(tile.pos.q, tile.pos.r, this.missionId);
-    const roadClearanceAt = (px: number, py: number): number => roads
-      ? europeanRoadSurfaceClearance(
-        roads, (px - cx) / size, (py - cy) / size, roadVariant,
-      ) * size
-      : Number.POSITIVE_INFINITY;
-
-    // ---- 3) 候选采样：拒绝采样直到放满目标数量（或达到尝试上限） ----
-    /** 目标 2..4：rng.intRange 闭区间 */
-    const target = rng.intRange(2, 4);
-    /** 建筑相互之间预留间距（屋顶相对较大时收紧到 0.02·size，避免 3~4 栋常常塞不下） */
-    const buildingPadding = size * 0.02;
-    /** 建筑与道路之间预留间距 */
-    const roadPadding = size * 0.05;
-    /** 建筑中心允许的最大距格心半径（保证建筑外接圆完全在六角内切圆 ≈ size·√3/2 内） */
-    const innerRadius = size * 0.866;
-
-    type Building = {
-      cx: number;
-      cy: number;
-      w: number;
-      h: number;
-      angle: number;
-      r: number;
-      colorIdx: number;
-    };
-    const placed: Building[] = [];
-    const maxAttemptsPer = 120;
-
-    for (let i = 0; !tile.railway && i < target; i++) {
-      let placedThis = false;
-      for (let attempt = 0; attempt < maxAttemptsPer; attempt++) {
-        // 矩形尺寸：长 0.40~0.60 size，宽 0.26~0.36 size（在原版基础上整体放大约 100%）
-        const w = size * (0.40 + rng.next() * 0.20);
-        const h = size * (0.26 + rng.next() * 0.10);
-        const halfDiag = Math.hypot(w, h) * 0.5;
-        // 位置：极坐标在 hex 内（半径上限随建筑大小收缩，避免压到格边）
-        const rMax = Math.max(0, innerRadius - halfDiag);
-        if (rMax <= 0) break; // 建筑过大，放弃此尝试
-        const rPos = Math.sqrt(rng.next()) * rMax; // sqrt 让分布更均匀（按面积），不偏聚格心
-        const theta = rng.next() * Math.PI * 2;
-        const bx = cx + rPos * Math.cos(theta);
-        const by = cy + rPos * Math.sin(theta);
-        const angle = rng.next() * Math.PI * 2;
-
-        // 与已放建筑互斥（圆-圆，半径 = 外接圆 + padding）
-        let okOther = true;
-        for (const o of placed) {
-          if (Math.hypot(bx - o.cx, by - o.cy) < halfDiag + o.r + buildingPadding) {
-            okOther = false;
-            break;
-          }
-        }
-        if (!okOther) continue;
-
-        // 建筑外接圆必须完全离开当前预制道路的实际轮廓。
-        if (roadClearanceAt(bx, by) < halfDiag + roadPadding) continue;
-
-        // 屋顶颜色：从调色板按种子选一索引（屋脊高光从同序的 RIDGE 调色板取）
-        const colorIdx = rng.intRange(0, BUILDING_ROOF_PALETTE.length - 1);
-        placed.push({ cx: bx, cy: by, w, h, angle, r: halfDiag, colorIdx });
-        placedThis = true;
-        break;
-      }
-      // 若某个建筑实在放不下（如全格被三向路面 + 尽头圆挤满），则少放一个，不强求
-      if (!placedThis) break;
-    }
-
-    // ---- 4) 绘制每栋建筑：双坡瓦顶分层（底面 → 阴坡 → 瓦楞 → 外缘 + 屋脊高光） ----
-    if (!tile.railway && placed.length === 0) {
-      const fallbackOffsets: Array<[number, number]> = [[0, 0]];
-      for (const radius of [0.28, 0.42, 0.56, 0.68]) {
-        for (let step = 0; step < 12; step++) {
-          const angle = step * Math.PI / 6;
-          fallbackOffsets.push([radius * Math.cos(angle), radius * Math.sin(angle)]);
-        }
-      }
-      // First retain the former fallback size, then try smaller roofs in narrow
-      // gaps. A dense junction is allowed to omit decoration if none is safe.
-      for (const [widthScale, heightScale] of [[0.34, 0.24], [0.28, 0.20], [0.22, 0.16]]) {
-        const w = size * widthScale;
-        const h = size * heightScale;
-        const halfDiag = Math.hypot(w, h) * 0.5;
-        const rMax = Math.max(0, innerRadius - halfDiag);
-        let best: [number, number] | null = null;
-        let bestScore = Number.NEGATIVE_INFINITY;
-        for (const off of fallbackOffsets) {
-          const ox = off[0] * size;
-          const oy = off[1] * size;
-          if (Math.hypot(ox, oy) > rMax) continue;
-          const score = roads ? roadClearanceAt(cx + ox, cy + oy) : -Math.hypot(ox, oy);
-          if (score > bestScore) {
-            bestScore = score;
-            best = off;
-          }
-        }
-        // Do not force a building onto a road merely to guarantee one roof.
-        // Non-road tiles keep the original nearest-to-center fallback behavior.
-        if (!best || (roads && bestScore < halfDiag + roadPadding)) continue;
-        const colorIdx = (seedRaw >>> 3) % BUILDING_ROOF_PALETTE.length;
-        placed.push({
-          cx: cx + best[0] * size,
-          cy: cy + best[1] * size,
-          w,
-          h,
-          angle: (seedRaw % 6) * Math.PI / 6,
-          r: halfDiag,
-          colorIdx,
-        });
-        break;
-      }
-    }
-
-    if (tile.railway) {
-      // Sprite and vector fallback renderers share the same track-aware footprint.
-      for (const b of this.ruralBuildingsFor(tile)) placed.push({
-        cx: cx + b.x * size, cy: cy + b.y * size, w: b.width * size, h: b.height * size,
-        angle: b.angle, r: Math.hypot(b.width, b.height) * size / 2, colorIdx: b.variant,
-      });
-    }
-    for (const b of placed) {
-      const cosA = Math.cos(b.angle);
-      const sinA = Math.sin(b.angle);
-      const hw = b.w * 0.5;
-      const hh = b.h * 0.5;
-      /** 本地 (lx, ly) → 屏幕坐标（已包含 angle 旋转 + 中心平移） */
-      const rotate = (lx: number, ly: number): [number, number] => [
-        b.cx + lx * cosA - ly * sinA,
-        b.cy + lx * sinA + ly * cosA,
-      ];
-      const c0 = rotate(-hw, -hh);
-      const c1 = rotate(hw, -hh);
-      const c2 = rotate(hw, hh);
-      const c3 = rotate(-hw, hh);
-      if (this.g === this.mapOcclusionGraphics) this.occlusionShapes.push({ polygon: [c0, c1, c2, c3] });
-
-      // (4-1) 屋顶底色：整张矩形铺满（亮坡视为屋顶基色）
-      g.fillColor = this.usesWinterTerrainVisuals() ? WINTER_BUILDING_ROOF : BUILDING_ROOF_PALETTE[b.colorIdx];
-      g.lineWidth = 0;
-      g.moveTo(c0[0], c0[1]);
-      g.lineTo(c1[0], c1[1]);
-      g.lineTo(c2[0], c2[1]);
-      g.lineTo(c3[0], c3[1]);
-      g.close();
-      g.fill();
-
-      // (4-2) 阴坡覆盖：屋脊线（局部 y=0）以下半幅再覆盖一层 −28 亮度的同色，
-      //       与上半幅形成「双坡屋顶俯视」的明暗对比，让矩形不再像扁箱子
-      const cM0 = rotate(-hw, 0);
-      const cM1 = rotate(hw, 0);
-      g.fillColor = this.usesWinterTerrainVisuals() ? WINTER_BUILDING_SHADE : BUILDING_SHADE_PALETTE[b.colorIdx];
-      g.moveTo(cM0[0], cM0[1]);
-      g.lineTo(cM1[0], cM1[1]);
-      g.lineTo(c2[0], c2[1]);
-      g.lineTo(c3[0], c3[1]);
-      g.close();
-      g.fill();
-
-      // (4-3) 瓦楞 / 椽口短线：与屋脊垂直、跨整宽，等距分布。BUILDING_RIB_STROKE 自带半透明，
-      //       即使在亮屋顶上也只是淡淡的"瓦面分块感"，不会喧宾夺主
-      const ribGap = size * 0.075;
-      const ribN = Math.max(3, Math.round(b.w / ribGap));
-      g.strokeColor = BUILDING_RIB_STROKE;
-      g.lineWidth = 0.6;
-      for (let k = 1; k < ribN; k++) {
-        const lx = -hw + (b.w * k) / ribN;
-        const ra = rotate(lx, -hh);
-        const rb = rotate(lx, hh);
-        g.moveTo(ra[0], ra[1]);
-        g.lineTo(rb[0], rb[1]);
-        g.stroke();
-      }
-
-      // (4-4) 外缘描边：放最后才画，覆盖到阴坡 fill / 瓦楞线压住的下半边缘上，避免轮廓被吃掉
-      g.strokeColor = BUILDING_OUTLINE;
-      g.lineWidth = 1.5;
-      g.moveTo(c0[0], c0[1]);
-      g.lineTo(c1[0], c1[1]);
-      g.lineTo(c2[0], c2[1]);
-      g.lineTo(c3[0], c3[1]);
-      g.close();
-      g.stroke();
-
-      // (4-5) 屋脊高光：长边中线，使用「屋顶 +35 亮度」的同色系亮线，比原版略加粗（1.5 px）
-      //       并稍超出 hw·0.96 端点，模拟屋脊金属脊瓦在山墙处的轻微外凸
-      const ridgeA = rotate(-hw * 0.96, 0);
-      const ridgeB = rotate(hw * 0.96, 0);
-      g.strokeColor = this.usesWinterTerrainVisuals() ? WINTER_BUILDING_RIDGE : BUILDING_RIDGE_PALETTE[b.colorIdx];
-      g.lineWidth = 1.5;
-      g.moveTo(ridgeA[0], ridgeA[1]);
-      g.lineTo(ridgeB[0], ridgeB[1]);
-      g.stroke();
-    }
-
-    g.lineWidth = 2;
+    drawBuildingOverlayVector(
+      this.g!,
+      cx,
+      cy,
+      size,
+      tile,
+      this.missionId,
+      this.usesWinterTerrainVisuals(),
+      {
+        roofPalette: BUILDING_ROOF_PALETTE,
+        shadePalette: BUILDING_SHADE_PALETTE,
+        ridgePalette: BUILDING_RIDGE_PALETTE,
+        winterRoof: WINTER_BUILDING_ROOF,
+        winterShade: WINTER_BUILDING_SHADE,
+        winterRidge: WINTER_BUILDING_RIDGE,
+        ribStroke: BUILDING_RIB_STROKE,
+        outline: BUILDING_OUTLINE,
+      },
+      t => this.ruralBuildingsFor(t),
+      this.g === this.mapOcclusionGraphics ? this.occlusionShapes : undefined,
+    );
   }
 
-  /**
-   * 桥梁叠加（GDD §3.2，仅水域格 + 配置了 `bridgeEnds`）：
-   * 在水面上画出贯通两端方向的木桥。两端方向 `[a, b]` 的物理边由「-30° + 60°·i」分割得到，
-   * 与树篱使用同一套 `HEDGE_DRAW_EDGE_BY_AXIAL` 轴向→几何边映射。
-   *
-   * 桥面：连接两条边中点的木色矩形带；两侧加平行栏杆线，强调"通道"语义；
-   * 与 drawBuildingOverlay 一样不改变基底填色，仅在原色上叠绘。
-   */
   private drawBridgeOverlay(cx: number, cy: number, size: number, ends: [Direction, Direction]) {
-    const g = this.g!;
-    const winter = this.usesWinterTerrainVisuals();
-    // 取两端方向对应的几何边中点（与 drawHedgeEdge 对边的端点定义同步）
-    const mid = (axial: Direction): { x: number; y: number } => {
-      const edge = HEDGE_DRAW_EDGE_BY_AXIAL[axial];
-      const a1 = (-30 + 60 * edge) * Math.PI / 180;
-      const a2 = (-30 + 60 * (edge + 1)) * Math.PI / 180;
-      const x0 = cx + size * Math.cos(a1);
-      const y0 = cy + size * Math.sin(a1);
-      const x1 = cx + size * Math.cos(a2);
-      const y1 = cy + size * Math.sin(a2);
-      return { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
-    };
-    const p0 = mid(ends[0]);
-    const p1 = mid(ends[1]);
-    // 桥面方向单位向量与法线：用法线偏移得到带状矩形 4 角
-    const dx = p1.x - p0.x;
-    const dy = p1.y - p0.y;
-    const len = Math.hypot(dx, dy) || 1;
-    const ux = dx / len;
-    const uy = dy / len;
-    const nx = -uy;
-    const ny = ux;
-    const bridgeHalfW = size * 0.26;
-    const roadHalfW = size * 0.18;
-
-    g.lineWidth = 1.5;
-    g.strokeColor = BRIDGE_PLANK_OUTLINE;
-    g.fillColor = winter ? WINTER_BUILDING_SHADE : BRIDGE_PLANK_FILL;
-    g.moveTo(p0.x + nx * bridgeHalfW, p0.y + ny * bridgeHalfW);
-    g.lineTo(p1.x + nx * bridgeHalfW, p1.y + ny * bridgeHalfW);
-    g.lineTo(p1.x - nx * bridgeHalfW, p1.y - ny * bridgeHalfW);
-    g.lineTo(p0.x - nx * bridgeHalfW, p0.y - ny * bridgeHalfW);
-    g.close();
-    g.fill();
-    g.stroke();
-
-    g.fillColor = winter ? WINTER_ROAD_PATH_FILL : ROAD_PATH_FILL;
-    g.strokeColor = winter ? WINTER_ROAD_PATH_OUTLINE : ROAD_PATH_OUTLINE;
-    g.lineWidth = 1.2;
-    g.moveTo(p0.x + nx * roadHalfW, p0.y + ny * roadHalfW);
-    g.lineTo(p1.x + nx * roadHalfW, p1.y + ny * roadHalfW);
-    g.lineTo(p1.x - nx * roadHalfW, p1.y - ny * roadHalfW);
-    g.lineTo(p0.x - nx * roadHalfW, p0.y - ny * roadHalfW);
-    g.close();
-    g.fill();
-    g.stroke();
-
-    // 两侧栏杆：再外移一点，以便玩家一眼看出"边界 / 不可越水"语义
-    g.strokeColor = BRIDGE_RAIL_STROKE;
-    g.lineWidth = 2;
-    const railOffset = bridgeHalfW + size * 0.055;
-    g.moveTo(p0.x + nx * railOffset, p0.y + ny * railOffset);
-    g.lineTo(p1.x + nx * railOffset, p1.y + ny * railOffset);
-    g.stroke();
-    g.moveTo(p0.x - nx * railOffset, p0.y - ny * railOffset);
-    g.lineTo(p1.x - nx * railOffset, p1.y - ny * railOffset);
-    g.stroke();
-
-    // 桥面上等距画几条板缝，明确"木桥"质感
-    g.strokeColor = BRIDGE_PLANK_SEAM;
-    g.lineWidth = 1;
-    const PLANKS = 5;
-    for (let k = 1; k <= PLANKS; k++) {
-      const f = k / (PLANKS + 1);
-      const cxk = p0.x + dx * f;
-      const cyk = p0.y + dy * f;
-      g.moveTo(cxk + nx * bridgeHalfW, cyk + ny * bridgeHalfW);
-      g.lineTo(cxk + nx * roadHalfW, cyk + ny * roadHalfW);
-      g.moveTo(cxk - nx * roadHalfW, cyk - ny * roadHalfW);
-      g.lineTo(cxk - nx * bridgeHalfW, cyk - ny * bridgeHalfW);
-      g.stroke();
-    }
-    g.lineWidth = 2;
+    drawBridgeOverlayVector(
+      this.g!,
+      cx,
+      cy,
+      size,
+      ends,
+      this.usesWinterTerrainVisuals(),
+      {
+        plankOutline: BRIDGE_PLANK_OUTLINE,
+        plankFill: BRIDGE_PLANK_FILL,
+        winterPlankFill: WINTER_BUILDING_SHADE,
+        roadFill: ROAD_PATH_FILL,
+        winterRoadFill: WINTER_ROAD_PATH_FILL,
+        roadOutline: ROAD_PATH_OUTLINE,
+        winterRoadOutline: WINTER_ROAD_PATH_OUTLINE,
+        railStroke: BRIDGE_RAIL_STROKE,
+        plankSeam: BRIDGE_PLANK_SEAM,
+      },
+    );
   }
 
-  /**
-   * 水陆河岸过渡：仅在水域格（非桥梁）内沿"邻格非水域 / 非地图外"的方向画双层沙带（外深 + 内浅），
-   * 模拟由水→陆的渐变。
-   *
-   * **跨格连续性**：当沙带边 `e` 的某端 V 处的相邻边 `e'` 是「水-水共享边」时，沙带在 V 处会
-   * 沿 e' 边方向**额外延伸 `d/√3`**（"L 形角部"），且内角点选用 V→格心 方向 `d/cos(30°)` 的对角偏移点。
-   * 这样：
-   *  - 内角点同时距 e 边和 e' 边的垂直距离均为 d；
-   *  - 沙带外缘从 V 沿 e' 边方向延伸的小段 + 内缘的对角偏移点 → 在 V 处自然合成一个 L 形角部；
-   *  - 两侧水域格 A、B 在共享边的同一 V 上做对称的 L 形延伸 → 颜色相同的两段沙带在共享边附近
-   *    完全对接，跨越水-水边界形成视觉连续的沙带（不再有 V 形断口）。
-   *
-   * 端点情形：
-   *  - 'land'：相邻边也画沙带（同格内两沙带衔接），内角点用对角偏移；无 L 形延伸；
-   *  - 'water'：相邻边是水-水共享边（不画主沙带，但需 L 形角部延伸过共享边对接邻格沙带）；
-   *  - 'edge'：地图外（沙带封口），内角点用 e 法线方向偏移 d，无 L 形延伸。
-   */
   private drawWaterBankOverlay(
     cx: number,
     cy: number,
@@ -13374,135 +11635,17 @@ export class BattleScene extends Component {
     tile: Tile,
     map: HexMap,
   ) {
-    const g = this.g!;
-    const totalDepth = size * 0.22;
-    const outerRatio = 0.55;
-    const outerDepth = totalDepth * outerRatio;
-
-    // ---- 1) 标记 6 条几何边的邻格类型 ----
-    // 轴向 ax → 几何边 e 通过 HEDGE_DRAW_EDGE_BY_AXIAL；该映射为自逆置换 [0,5,4,3,2,1]。
-    type EdgeType = 'land' | 'water' | 'edge';
-    const edgeType: EdgeType[] = [];
-    for (let e = 0; e < 6; e++) {
-      const ax = HEDGE_DRAW_EDGE_BY_AXIAL[e];
-      const np = neighbor(tile.pos, ax as Direction);
-      const n = map.get(np);
-      if (!n) edgeType.push('edge');
-      else if (n.terrain === 'water') edgeType.push('water');
-      else edgeType.push('land');
-    }
-    if (!edgeType.includes('land')) return;
-
-    // ---- 2) 6 个几何顶点 V[i] = (-30°+60°·i) 上的方向数据 ----
-    const V: { x: number; y: number }[] = [];
-    for (let i = 0; i < 6; i++) {
-      const a = (-30 + 60 * i) * Math.PI / 180;
-      V.push({ x: cx + size * Math.cos(a), y: cy + size * Math.sin(a) });
-    }
-    /** 顶点 i 的"V → 格心"单位向量（即两条相邻边法线的角平分线方向） */
-    const vToCenter = V.map((v) => {
-      const ux = cx - v.x;
-      const uy = cy - v.y;
-      const l = Math.hypot(ux, uy) || 1;
-      return { ux: ux / l, uy: uy / l };
-    });
-    /** 几何边 e（V[e] → V[e+1]）的方向单位向量 */
-    const edgeDir: { ux: number; uy: number }[] = [];
-    /** 几何边 e 的法线（朝格心）单位向量 */
-    const edgeNorm: { ux: number; uy: number }[] = [];
-    for (let e = 0; e < 6; e++) {
-      const v0 = V[e];
-      const v1 = V[(e + 1) % 6];
-      const dx = v1.x - v0.x;
-      const dy = v1.y - v0.y;
-      const l = Math.hypot(dx, dy) || 1;
-      edgeDir.push({ ux: dx / l, uy: dy / l });
-      const mx = (v0.x + v1.x) * 0.5;
-      const my = (v0.y + v1.y) * 0.5;
-      const ux = cx - mx;
-      const uy = cy - my;
-      const ll = Math.hypot(ux, uy) || 1;
-      edgeNorm.push({ ux: ux / ll, uy: uy / ll });
-    }
-
-    /** L 形延伸的沿邻边长度：使外缘起点距 e 边的垂直距离正好为 d（与对角偏移点同高） */
-    const patchLen = (d: number) => d / Math.sqrt(3);
-
-    /**
-     * 一条沙带边 e 的多边形顶点（按外缘 → 内缘 顺时针）。两端按 type_a / type_b 分别决定
-     * 外缘起点 + 内缘内角点；空形或重复点会在闭合时自动合并。
-     */
-    const stripPolygon = (e: number, d: number): { x: number; y: number }[] => {
-      const va = V[e];
-      const vb = V[(e + 1) % 6];
-      const vbi = (e + 1) % 6;
-      const ePrev = (e + 5) % 6;
-      const eNext = (e + 1) % 6;
-      const tA = edgeType[ePrev];
-      const tB = edgeType[eNext];
-
-      // 外缘起 / 终点：'water' 时沿邻边延伸 patchLen(d)
-      // V_a 沿 e_prev 边方向（朝 V_a 之外的另一端 V[ePrev]）= -edgeDir[ePrev]
-      const vaPatch =
-        tA === 'water'
-          ? {
-              x: va.x - edgeDir[ePrev].ux * patchLen(d),
-              y: va.y - edgeDir[ePrev].uy * patchLen(d),
-            }
-          : va;
-      // V_b 沿 e_next 边方向（朝 V_b 之外的另一端 V[(eNext+1)%6]）= +edgeDir[eNext]
-      const vbPatch =
-        tB === 'water'
-          ? {
-              x: vb.x + edgeDir[eNext].ux * patchLen(d),
-              y: vb.y + edgeDir[eNext].uy * patchLen(d),
-            }
-          : vb;
-
-      // 内角点：
-      // - 相邻边也是 land 时，当前条带先收在自己的内偏移线上，稍后由圆角补丁连接两条岸线；
-      // - water 时仍使用对角偏移，补齐跨水-水共享边的 L 形过渡；
-      // - edge 时沿 e 法线偏移 d（封口）。
-      const f = d / Math.cos(Math.PI / 6);
-      const vaInner =
-        tA === 'edge'
-          ? { x: va.x + edgeNorm[e].ux * d, y: va.y + edgeNorm[e].uy * d }
-          : tA === 'land'
-            ? { x: va.x + edgeNorm[e].ux * d, y: va.y + edgeNorm[e].uy * d }
-            : { x: va.x + vToCenter[e].ux * f, y: va.y + vToCenter[e].uy * f };
-      const vbInner =
-        tB === 'edge'
-          ? { x: vb.x + edgeNorm[e].ux * d, y: vb.y + edgeNorm[e].uy * d }
-          : tB === 'land'
-            ? { x: vb.x + edgeNorm[e].ux * d, y: vb.y + edgeNorm[e].uy * d }
-            : { x: vb.x + vToCenter[vbi].ux * f, y: vb.y + vToCenter[vbi].uy * f };
-
-      // 多边形：外缘 vaPatch → V_a → V_b → vbPatch  → 内缘 vbInner → vaInner
-      // 退化：tA=='land'/'edge' 时 vaPatch == V_a，连续两个相同点不影响 fill；
-      //       tB 同理。
-      return [vaPatch, va, vb, vbPatch, vbInner, vaInner];
-    };
-
-    // ---- 3) 先画整体（深度=totalDepth, inner color），再画外层（深度=outerDepth, outer color）覆盖外侧 ----
-    g.lineWidth = 0;
-    g.fillColor = this.usesWinterTerrainVisuals() ? WINTER_WATER_BANK_INNER : WATER_BANK_INNER;
-    for (let e = 0; e < 6; e++) {
-      if (edgeType[e] !== 'land') continue;
-      const poly = stripPolygon(e, totalDepth);
-      g.moveTo(poly[0].x, poly[0].y);
-      for (let i = 1; i < poly.length; i++) g.lineTo(poly[i].x, poly[i].y);
-      g.close();
-      g.fill();
-    }
-    g.fillColor = this.usesWinterTerrainVisuals() ? WINTER_WATER_BANK_OUTER : WATER_BANK_OUTER;
-    for (let e = 0; e < 6; e++) {
-      if (edgeType[e] !== 'land') continue;
-      const poly = stripPolygon(e, outerDepth);
-      g.moveTo(poly[0].x, poly[0].y);
-      for (let i = 1; i < poly.length; i++) g.lineTo(poly[i].x, poly[i].y);
-      g.close();
-      g.fill();
-    }
+    const winter = this.usesWinterTerrainVisuals();
+    drawWaterBankOverlayVector(
+      this.g!,
+      cx,
+      cy,
+      size,
+      tile,
+      map,
+      winter ? WINTER_WATER_BANK_INNER : WATER_BANK_INNER,
+      winter ? WINTER_WATER_BANK_OUTER : WATER_BANK_OUTER,
+    );
   }
 
   /**
@@ -13527,20 +11670,7 @@ export class BattleScene extends Component {
    * `drawHedgeEdge` / `drawBridgeOverlay` 保持一致（`-30°+60°·i` 弦边法）。
    */
   private drawDeepWaterOverlay(cx: number, cy: number, size: number, tile: Tile) {
-    const g = this.g!;
-    const seed = ((tile.pos.q | 0) * 92837111 + (tile.pos.r | 0) * 689287499 + 0x51f15e) >>> 0;
-    const rng = new RNG(seed === 0 ? 1 : seed);
-    g.lineWidth = 2;
-    g.strokeColor = DEEP_WATER_LIGHT;
-    for (let i = 0; i < 11; i++) {
-      const x = cx + (rng.next() * 2 - 1) * size * 0.62;
-      const y = cy + (rng.next() * 2 - 1) * size * 0.68;
-      const len = size * (0.12 + rng.next() * 0.22);
-      g.moveTo(x - len * 0.5, y);
-      g.bezierCurveTo(x - len * 0.15, y + size * 0.05, x + len * 0.15, y - size * 0.05, x + len * 0.5, y);
-      g.stroke();
-    }
-    g.lineWidth = 2;
+    drawDeepWaterOverlayVector(this.g!, cx, cy, size, tile, DEEP_WATER_LIGHT);
   }
 
   private drawAirstripOverlay(
@@ -13550,71 +11680,9 @@ export class BattleScene extends Component {
     roads: NonNullable<Tile['roads']>,
     tile: Tile,
   ) {
-    const g = this.g!;
-    const dirs: number[] = [];
-    for (let i = 0; i < 6; i++) if (roads[i]) dirs.push(i);
-    if (dirs.length === 0) return;
-
-    const axis = dirs.find((d) => roads[(d + 3) % 6]) ?? dirs[0]!;
-    const axisKey = axis % 3;
-    const sameAxisAirstripAt = (dir: number): boolean => {
-      const n = this.mission?.map.get(neighbor(tile.pos, dir as Direction));
-      if (!n || n.terrain !== 'airstrip' || !n.roads) return false;
-      const ndirs: number[] = [];
-      for (let i = 0; i < 6; i++) if (n.roads[i]) ndirs.push(i);
-      if (ndirs.length === 0) return false;
-      const nAxis = ndirs.find((d) => n.roads![(d + 3) % 6]) ?? ndirs[0]!;
-      return nAxis % 3 === axisKey;
-    };
-    const edgeMid = (ax: number): { mx: number; my: number } => {
-      const edge = HEDGE_DRAW_EDGE_BY_AXIAL[ax];
-      const a1 = (-30 + 60 * edge) * Math.PI / 180;
-      const a2 = (-30 + 60 * (edge + 1)) * Math.PI / 180;
-      const x0 = cx + size * Math.cos(a1);
-      const y0 = cy + size * Math.sin(a1);
-      const x1 = cx + size * Math.cos(a2);
-      const y1 = cy + size * Math.sin(a2);
-      return { mx: (x0 + x1) / 2, my: (y0 + y1) / 2 };
-    };
-
-    const a = edgeMid(axis);
-    const b = edgeMid((axis + 3) % 6);
-    const trimA = sameAxisAirstripAt(axis) ? 0 : 0.20;
-    const trimB = sameAxisAirstripAt((axis + 3) % 6) ? 0 : 0.20;
-    const ax = a.mx + (b.mx - a.mx) * trimA;
-    const ay = a.my + (b.my - a.my) * trimA;
-    const bx = b.mx + (a.mx - b.mx) * trimB;
-    const by = b.my + (a.my - b.my) * trimB;
-    const dx = bx - ax;
-    const dy = by - ay;
-    const len = Math.hypot(dx, dy) || 1;
-    const nx = -dy / len;
-    const ny = dx / len;
-    const halfW = size * 0.42;
-
-    g.fillColor = AIRSTRIP_FILL;
-    g.strokeColor = AIRSTRIP_OUTLINE;
-    g.lineWidth = 1.5;
-    g.moveTo(ax + nx * halfW, ay + ny * halfW);
-    g.lineTo(bx + nx * halfW, by + ny * halfW);
-    g.lineTo(bx - nx * halfW, by - ny * halfW);
-    g.lineTo(ax - nx * halfW, ay - ny * halfW);
-    g.close();
-    g.fill();
-
-    g.moveTo(ax + nx * halfW, ay + ny * halfW);
-    g.lineTo(bx + nx * halfW, by + ny * halfW);
-    g.moveTo(ax - nx * halfW, ay - ny * halfW);
-    g.lineTo(bx - nx * halfW, by - ny * halfW);
-    if (trimA > 0) {
-      g.moveTo(ax + nx * halfW, ay + ny * halfW);
-      g.lineTo(ax - nx * halfW, ay - ny * halfW);
-    }
-    if (trimB > 0) {
-      g.moveTo(bx + nx * halfW, by + ny * halfW);
-      g.lineTo(bx - nx * halfW, by - ny * halfW);
-    }
-    g.stroke();
+    drawAirstripOverlayVector(
+      this.g!, cx, cy, size, roads, tile, this.mission?.map, AIRSTRIP_FILL, AIRSTRIP_OUTLINE,
+    );
   }
 
   private drawBeachTileEdges(cx: number, cy: number, size: number, tile: Tile, used: Set<string>, includeNeighbors = false, segments?: SeawallSegment[]) {
@@ -13645,35 +11713,11 @@ export class BattleScene extends Component {
     r: number,
     usedKeys: Set<string>,
   ) {
-    const g = this.g!;
-    const a1 = (-30 + 60 * edgeIndex) * Math.PI / 180;
-    const a2 = (-30 + 60 * (edgeIndex + 1)) * Math.PI / 180;
-    const x0 = cx + size * Math.cos(a1);
-    const y0 = cy + size * Math.sin(a1);
-    const x1 = cx + size * Math.cos(a2);
-    const y1 = cy + size * Math.sin(a2);
-    const tx = x1 - x0;
-    const ty = y1 - y0;
-    const len = Math.hypot(tx, ty) || 1;
-    const nx = -ty / len;
-    const ny = tx / len;
-    const seed = ((q | 0) * 73856093 + (r | 0) * 19349663 + edgeIndex * 83492791 + 0xbad011) >>> 0;
-    const rng = new RNG(seed === 0 ? 1 : seed);
-    for (let k = 0; k < 8; k++) {
-      const f = (k + 0.5) / 8;
-      const baseX = x0 + tx * f;
-      const baseY = y0 + ty * f;
-      const key = `${Math.round(baseX * 6)},${Math.round(baseY * 6)}`;
-      if (usedKeys.has(key)) continue;
-      usedKeys.add(key);
-      const px = baseX + nx * (size * (0.035 + rng.next() * 0.045));
-      const py = baseY + ny * (size * (0.035 + rng.next() * 0.045));
-      const rr = size * (0.035 + rng.next() * 0.025);
-      const roll = rng.next();
-      g.fillColor = roll < 0.35 ? BREAKWATER_DARK : roll < 0.78 ? BREAKWATER_MID : BREAKWATER_LIGHT;
-      g.circle(px, py, rr);
-      g.fill();
-    }
+    drawBreakwaterEdgeVector(this.g!, cx, cy, size, edgeIndex, q, r, usedKeys, {
+      dark: BREAKWATER_DARK,
+      mid: BREAKWATER_MID,
+      light: BREAKWATER_LIGHT,
+    });
   }
 
   private drawRoadOverlay(
@@ -13683,200 +11727,14 @@ export class BattleScene extends Component {
     roads: NonNullable<Tile['roads']>,
     tile: Tile,
   ) {
-    const g = this.g!;
     const winter = this.usesWinterTerrainVisuals();
-    const dirCount = roads.reduce((n, b) => n + (b ? 1 : 0), 0);
-    if (dirCount === 0) return;
-
-    const halfW = size * 0.18;
-    const lineW = 1.5;
-    /** 二次填充用的"内缩"量：只保留 `lineW/2` 的外缘描边幸存 */
-    const inset = lineW / 2;
-    const innerHalf = Math.max(0, halfW - inset);
-    /** 单方向时格心圆放大成"道路尽头"图案；其它情况下作为汇合圆，半径 = halfW。 */
-    const endR = dirCount === 1 ? halfW * 1.6 : halfW;
-    const innerEndR = Math.max(0, endR - inset);
-
-    /** 计算第 ax 轴向的边中点（与 drawBridgeOverlay 同步）。 */
-    const edgeMid = (ax: number): { mx: number; my: number } => {
-      const edge = HEDGE_DRAW_EDGE_BY_AXIAL[ax];
-      const a1 = (-30 + 60 * edge) * Math.PI / 180;
-      const a2 = (-30 + 60 * (edge + 1)) * Math.PI / 180;
-      const x0 = cx + size * Math.cos(a1);
-      const y0 = cy + size * Math.sin(a1);
-      const x1 = cx + size * Math.cos(a2);
-      const y1 = cy + size * Math.sin(a2);
-      return { mx: (x0 + x1) / 2, my: (y0 + y1) / 2 };
-    };
-
-    // 三轴分类：0-3 / 1-4 / 2-5。同轴两端都通 → through（整段直道）；
-    // 仅一端 → half（半条带 + 该轴 0..2 的方向）；都不通 → 跳过。
-    const through: number[] = []; // 含轴号 0/1/2（绘制时用边中点 a 与 a+3 的连线）
-    const halves: number[] = [];  // 含具体方向 0..5
-    for (let a = 0; a < 3; a++) {
-      const fwd = !!roads[a];
-      const bwd = !!roads[a + 3];
-      if (fwd && bwd) through.push(a);
-      else if (fwd) halves.push(a);
-      else if (bwd) halves.push(a + 3);
-    }
-
-    /** 矩形条带填充：从 pA 到 pB 沿垂直方向取 ±w 的矩形，仅 fill 不 stroke。 */
-    const fillStrip = (
-      pA: { mx: number; my: number },
-      pB: { mx: number; my: number },
-      w: number,
-    ) => {
-      const dx = pB.mx - pA.mx;
-      const dy = pB.my - pA.my;
-      const len = Math.hypot(dx, dy) || 1;
-      const nx = -dy / len;
-      const ny = dx / len;
-      g.moveTo(pA.mx + nx * w, pA.my + ny * w);
-      g.lineTo(pB.mx + nx * w, pB.my + ny * w);
-      g.lineTo(pB.mx - nx * w, pB.my - ny * w);
-      g.lineTo(pA.mx - nx * w, pA.my - ny * w);
-      g.close();
-      g.fill();
-    };
-
-    g.fillColor = winter ? WINTER_ROAD_PATH_FILL : ROAD_PATH_FILL;
-    g.strokeColor = winter ? WINTER_ROAD_PATH_OUTLINE : ROAD_PATH_OUTLINE;
-
-    // ---- 1) 一次填充（halfW）：所有 through / half / 汇合圆 ----
-    g.lineWidth = 0;
-    for (const a of through) {
-      fillStrip(edgeMid(a), edgeMid(a + 3), halfW);
-    }
-    for (const ax of halves) {
-      fillStrip(edgeMid(ax), { mx: cx, my: cy }, halfW);
-    }
-    if (halves.length > 0 || dirCount === 1) {
-      g.circle(cx, cy, endR);
-      g.fill();
-    }
-
-    // ---- 2) 描边：所有边线（直道贯穿、半条带边中点→格心、单方向圆周） ----
-    g.lineWidth = lineW;
-    for (const a of through) {
-      const A = edgeMid(a);
-      const B = edgeMid(a + 3);
-      const dx = B.mx - A.mx;
-      const dy = B.my - A.my;
-      const len = Math.hypot(dx, dy) || 1;
-      const nx = -dy / len;
-      const ny = dx / len;
-      g.moveTo(A.mx + nx * halfW, A.my + ny * halfW);
-      g.lineTo(B.mx + nx * halfW, B.my + ny * halfW);
-      g.stroke();
-      g.moveTo(A.mx - nx * halfW, A.my - ny * halfW);
-      g.lineTo(B.mx - nx * halfW, B.my - ny * halfW);
-      g.stroke();
-    }
-    for (const ax of halves) {
-      const { mx, my } = edgeMid(ax);
-      const dx = mx - cx;
-      const dy = my - cy;
-      const len = Math.hypot(dx, dy) || 1;
-      const ux = dx / len;
-      const uy = dy / len;
-      const nx = -uy;
-      const ny = ux;
-      // 描边一直画到格心；二次填充会擦除汇合圆内部的部分
-      g.moveTo(cx + nx * halfW, cy + ny * halfW);
-      g.lineTo(mx + nx * halfW, my + ny * halfW);
-      g.stroke();
-      g.moveTo(cx - nx * halfW, cy - ny * halfW);
-      g.lineTo(mx - nx * halfW, my - ny * halfW);
-      g.stroke();
-    }
-    // 汇合圆周描边：
-    //  - 单方向：恒描，形成"道路尽头"圆轮廓；
-    //  - 无 through 且 ≥2 个 half（弯道 / Y 字 / 多向 half）：描，让凹角弧上的轮廓连续；
-    //  - 其它（含直道、T 字、十字等含 through 的情况）：不描——through 矩形已完整覆盖汇合圆，
-    //    描了反而在格心位置出现两小段"凸起"的圆周描边。
-    const needsHubStroke =
-      dirCount === 1 || (through.length === 0 && halves.length >= 2);
-    if (needsHubStroke) {
-      g.circle(cx, cy, endR);
-      g.stroke();
-    }
-
-    // ---- 3) 二次填充（halfW - inset）：擦除描边的"路面内侧"部分 ----
-    g.lineWidth = 0;
-    for (const a of through) {
-      fillStrip(edgeMid(a), edgeMid(a + 3), innerHalf);
-    }
-    for (const ax of halves) {
-      fillStrip(edgeMid(ax), { mx: cx, my: cy }, innerHalf);
-    }
-    if (halves.length > 0 || dirCount === 1) {
-      g.circle(cx, cy, innerEndR);
-      g.fill();
-    }
-
-    // ---- 4) 路面颗粒：模拟说明书图例里夯土路面的碎屑感（按 axial 种子稳定，重绘不抖动） ----
-    //         颗粒中心限制在 `innerHalf - gritMargin` 范围内 → 不会越过外缘描边、不会溢出到泥/草。
-    const seed =
-      ((tile.pos.q | 0) * 374761393 + (tile.pos.r | 0) * 668265263 + 0xcafebabe) >>> 0;
-    const rng = new RNG(seed === 0 ? 1 : seed);
-    /** 颗粒最大半径 + 安全间距，避免颗粒贴到外缘描边 */
-    const gritMargin = 2.0;
-    const stripHalfForGrit = Math.max(0, innerHalf - gritMargin);
-    const hubRForGrit = Math.max(0, innerEndR - gritMargin);
-    /** 在 (pA → pB) 矩形条带内撒 count 个颗粒（条带局部坐标 t∈[0.05,0.95], s∈[-h, +h]） */
-    const stripGrits = (
-      pA: { mx: number; my: number },
-      pB: { mx: number; my: number },
-      count: number,
-    ) => {
-      const dx = pB.mx - pA.mx;
-      const dy = pB.my - pA.my;
-      const len = Math.hypot(dx, dy) || 1;
-      const ux = dx / len;
-      const uy = dy / len;
-      const nx = -uy;
-      const ny = ux;
-      for (let i = 0; i < count; i++) {
-        const tt = 0.05 + rng.next() * 0.90;
-        const ss = (rng.next() * 2 - 1) * stripHalfForGrit;
-        const px = pA.mx + ux * tt * len + nx * ss;
-        const py = pA.my + uy * tt * len + ny * ss;
-        const v = rng.next();
-        const col = winter
-          ? (v < 0.40 ? WINTER_ROAD_GRIT_LIGHT : v < 0.85 ? WINTER_ROAD_GRIT_MID : WINTER_ROAD_GRIT_DARK)
-          : (v < 0.40 ? ROAD_GRIT_LIGHT : v < 0.85 ? ROAD_GRIT_MID : ROAD_GRIT_DARK);
-        const rr = 0.5 + rng.next() * 1.4;
-        g.fillColor = col;
-        g.circle(px, py, rr);
-        g.fill();
-      }
-    };
-    /** 在格心圆（半径 hubRForGrit）内撒 count 个颗粒（√U 极坐标 → 面积均匀） */
-    const hubGrits = (count: number) => {
-      if (hubRForGrit <= 0) return;
-      for (let i = 0; i < count; i++) {
-        const r = Math.sqrt(rng.next()) * hubRForGrit;
-        const a = rng.next() * Math.PI * 2;
-        const px = cx + r * Math.cos(a);
-        const py = cy + r * Math.sin(a);
-        const v = rng.next();
-        const col = winter
-          ? (v < 0.40 ? WINTER_ROAD_GRIT_LIGHT : v < 0.85 ? WINTER_ROAD_GRIT_MID : WINTER_ROAD_GRIT_DARK)
-          : (v < 0.40 ? ROAD_GRIT_LIGHT : v < 0.85 ? ROAD_GRIT_MID : ROAD_GRIT_DARK);
-        const rr = 1.0 + rng.next() * 1.4;
-        g.fillColor = col;
-        g.circle(px, py, rr);
-        g.fill();
-      }
-    };
-    if (stripHalfForGrit > 0) {
-      for (const a of through) stripGrits(edgeMid(a), edgeMid(a + 3), rng.intRange(14, 20));
-      for (const ax of halves) stripGrits(edgeMid(ax), { mx: cx, my: cy }, rng.intRange(7, 11));
-    }
-    if (halves.length > 0 || dirCount === 1) hubGrits(rng.intRange(4, 8));
-
-    g.lineWidth = 2;
+    drawRoadOverlayVector(this.g!, cx, cy, size, roads, tile, {
+      pathFill: winter ? WINTER_ROAD_PATH_FILL : ROAD_PATH_FILL,
+      pathOutline: winter ? WINTER_ROAD_PATH_OUTLINE : ROAD_PATH_OUTLINE,
+      gritLight: winter ? WINTER_ROAD_GRIT_LIGHT : ROAD_GRIT_LIGHT,
+      gritMid: winter ? WINTER_ROAD_GRIT_MID : ROAD_GRIT_MID,
+      gritDark: winter ? WINTER_ROAD_GRIT_DARK : ROAD_GRIT_DARK,
+    });
   }
 
   /** 仅描边的六边形（用于高亮） */
@@ -13885,63 +11743,16 @@ export class BattleScene extends Component {
   }
 
   private drawHexOutlineOn(g: Graphics, cx: number, cy: number, size: number) {
-    for (let i = 0; i < 6; i++) {
-      const angle = (-30 + 60 * i) * Math.PI / 180;
-      const x = cx + size * Math.cos(angle);
-      const y = cy + size * Math.sin(angle);
-      if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
-    }
-    g.close();
-    g.stroke();
+    drawHexOutlineVector(g, cx, cy, size);
   }
 
   private drawSegmentedHexOutlineOn(g: Graphics, cx: number, cy: number, size: number, fromT: number, toT: number) {
-    const points: Array<{ x: number; y: number }> = [];
-    for (let i = 0; i < 6; i++) {
-      const angle = (-30 + 60 * i) * Math.PI / 180;
-      points.push({
-        x: cx + size * Math.cos(angle),
-        y: cy + size * Math.sin(angle),
-      });
-    }
-    for (let i = 0; i < 6; i++) {
-      const a = points[i];
-      const b = points[(i + 1) % 6];
-      const x0 = a.x + (b.x - a.x) * fromT;
-      const y0 = a.y + (b.y - a.y) * fromT;
-      const x1 = a.x + (b.x - a.x) * toT;
-      const y1 = a.y + (b.y - a.y) * toT;
-      g.moveTo(x0, y0);
-      g.lineTo(x1, y1);
-    }
-    g.stroke();
+    drawSegmentedHexOutlineVector(g, cx, cy, size, fromT, toT);
   }
 
   /** Draw six connected corner brackets, leaving a gap at the midpoint of every hex edge. */
   private drawHexCornerBracketsOn(g: Graphics, cx: number, cy: number, size: number, cornerLength: number) {
-    const points: Array<{ x: number; y: number }> = [];
-    for (let i = 0; i < 6; i++) {
-      const angle = (-30 + 60 * i) * Math.PI / 180;
-      points.push({
-        x: cx + size * Math.cos(angle),
-        y: cy + size * Math.sin(angle),
-      });
-    }
-    for (let i = 0; i < 6; i++) {
-      const prev = points[(i + 5) % 6];
-      const corner = points[i];
-      const next = points[(i + 1) % 6];
-      g.moveTo(
-        corner.x + (prev.x - corner.x) * cornerLength,
-        corner.y + (prev.y - corner.y) * cornerLength,
-      );
-      g.lineTo(corner.x, corner.y);
-      g.lineTo(
-        corner.x + (next.x - corner.x) * cornerLength,
-        corner.y + (next.y - corner.y) * cornerLength,
-      );
-    }
-    g.stroke();
+    drawHexCornerBracketsVector(g, cx, cy, size, cornerLength);
   }
 
   private drawSegmentedHexOutline(cx: number, cy: number, size: number, fromT: number, toT: number) {
@@ -14042,64 +11853,20 @@ export class BattleScene extends Component {
 
   /** 树篱单丛：结构与林地树冠类似，配色略深以便与田地/公路上的树篱区分 */
   private drawBareWinterBranches(x: number, y: number, r: number) {
-    const g = this.g!;
-    g.strokeColor = new Color(80, 70, 54, 255);
-    for (let i = 0; i < 9; i++) {
-      const a = i * Math.PI * 2 / 9 + .18;
-      const reach = r * (.78 + (i % 3) * .09);
-      const bx = x + Math.cos(a) * reach, by = y + Math.sin(a) * reach;
-      g.lineWidth = Math.max(.9, r * .1);
-      g.moveTo(x, y); g.lineTo(bx, by); g.stroke();
-      g.lineWidth = Math.max(.65, r * .055);
-      for (const side of [-1, 1]) {
-        const sx = x + (bx-x)*.52, sy = y + (by-y)*.52;
-        g.moveTo(sx, sy);
-        g.lineTo(sx + Math.cos(a+side*.65)*r*.43, sy + Math.sin(a+side*.65)*r*.43);
-        g.stroke();
-      }
-    }
-    g.lineWidth = 1;
+    drawBareWinterBranchesVector(this.g!, x, y, r);
   }
 
   private drawHedgeTreeClump(x: number, y: number, r: number, rng?: RNG) {
-    const g = this.g!;
-    const local = rng ?? new RNG(1);
-    const winter = this.usesWinterTerrainVisuals();
-    const look = europeanTerrainLook(this.mission?.data);
-    if (look === 'winter_bare') {
-      this.drawBareWinterBranches(x, y, r);
-      return;
-    }
-    const foliage = seasonalFoliageRGB(look);
-    const foliageColor = (i: number) => new Color(...foliage[i], 255);
-    const sh = r * 0.24;
-    g.lineWidth = 0;
-    g.fillColor = HEDGE_SHADE;
-    g.circle(x - sh, y - sh, r * 0.92);
-    g.fill();
-    const blobs = 5 + Math.floor(local.next() * 3);
-    for (let i = 0; i < blobs; i++) {
-      const a = local.next() * Math.PI * 2;
-      const d = r * local.next() * 0.52;
-      const rr = r * (0.42 + local.next() * 0.32);
-      const roll = local.next();
-      g.fillColor = winter
-        ? (roll < 0.32 ? new Color(61, 43, 31, 255) : roll < 0.68 ? new Color(91, 65, 45, 255) : new Color(126, 94, 64, 255))
-        : foliageColor(roll < 0.32 ? 0 : roll < 0.68 ? 1 : 2);
-      g.circle(x + Math.cos(a) * d, y + Math.sin(a) * d, rr);
-      g.fill();
-    }
-    g.fillColor = winter ? new Color(160, 125, 86, 245) : foliageColor(3);
-    g.circle(x - r * 0.16, y + r * 0.18, r * (0.18 + local.next() * 0.10));
-    g.fill();
-    if (winter && local.next() > 0.55) {
-      g.fillColor = new Color(235, 242, 244, 220);
-      g.circle(x - r * 0.20, y + r * 0.24, r * 0.07);
-      g.fill();
-      g.circle(x + r * 0.12, y + r * 0.28, r * 0.06);
-      g.fill();
-    }
-    g.lineWidth = 1;
+    drawHedgeTreeClumpVector(
+      this.g!,
+      x,
+      y,
+      r,
+      this.usesWinterTerrainVisuals(),
+      europeanTerrainLook(this.mission?.data),
+      HEDGE_SHADE,
+      rng,
+    );
   }
 
   /** 某朝向在屏幕上的单位方向向量（从格心指向该向邻居中心）。 */
@@ -14431,48 +12198,14 @@ export class BattleScene extends Component {
   private drawTankEngineExhaust() {
     const g = this.tankExhaustGraphics;
     if (!g) return;
-    g.clear();
-    for (const bucket of this.tankExhaustDrawBuckets) bucket.length = 0;
-    for (let particleIndex = 0; particleIndex < this.tankExhaustParticles.length; particleIndex++) {
-      const particle = this.tankExhaustParticles[particleIndex]!;
-      if (!particle.active) continue;
-      const alpha = tankExhaustParticleAlpha(particle);
-      if (alpha <= 0) continue;
-      const radius = tankExhaustParticleRadius(particle);
-      const progress = Math.max(0, Math.min(1, particle.age / particle.lifetime));
-      const shade = Math.min(142, Math.round(particle.shade + progress * 54));
-      const shadeBucket = Math.max(0, Math.min(3, Math.floor((shade - 69) / 19)));
-      const alphaBucket = Math.max(0, Math.min(3, Math.floor((alpha - 1) / 32)));
-      const bucketIndex = shadeBucket * 4 + alphaBucket;
-      this.tankExhaustRadiusCache[particleIndex] = radius;
-      this.tankExhaustDrawBuckets[bucketIndex]!.push(particleIndex);
-    }
-
-    for (let bucketIndex = 0; bucketIndex < this.tankExhaustDrawBuckets.length; bucketIndex++) {
-      const bucket = this.tankExhaustDrawBuckets[bucketIndex]!;
-      if (bucket.length === 0) continue;
-      g.fillColor = this.tankExhaustBodyColors[bucketIndex]!;
-      for (const particleIndex of bucket) {
-        const particle = this.tankExhaustParticles[particleIndex]!;
-        g.circle(particle.x, particle.y, this.tankExhaustRadiusCache[particleIndex]!);
-      }
-      g.fill();
-    }
-    for (let bucketIndex = 0; bucketIndex < this.tankExhaustDrawBuckets.length; bucketIndex++) {
-      const bucket = this.tankExhaustDrawBuckets[bucketIndex]!;
-      if (bucket.length === 0) continue;
-      g.fillColor = this.tankExhaustHighlightColors[bucketIndex]!;
-      for (const particleIndex of bucket) {
-        const particle = this.tankExhaustParticles[particleIndex]!;
-        const radius = this.tankExhaustRadiusCache[particleIndex]!;
-        g.circle(
-          particle.x - radius * 0.20,
-          particle.y + radius * 0.22,
-          radius * 0.56,
-        );
-      }
-      g.fill();
-    }
+    drawTankEngineExhaustVfx(
+      g,
+      this.tankExhaustParticles,
+      this.tankExhaustDrawBuckets,
+      this.tankExhaustRadiusCache,
+      this.tankExhaustBodyColors,
+      this.tankExhaustHighlightColors,
+    );
   }
 
   private clearTankTracks() {
@@ -16567,7 +14300,7 @@ export class BattleScene extends Component {
     const offsets = infantrySquadOffsets(this.hexSize, coLocateOtherUnit);
     if (!this.mission) return offsets;
     const center = standingPos ? this.project(standingPos.q, standingPos.r) : this.interpolatedPos(u);
-    const hulls: WreckBody[] = [];
+    const hulls: Array<WreckBody & { avoidOnly?: boolean }> = [];
     for (const tank of [this.mission.sherman, ...this.mission.allies, ...this.mission.enemies]) {
       if (tank === u || !isTankUnit(tank) || tank.wreckWater?.sink || !this.isUnitVisible(tank)) continue;
       // Only sharing a hex triggers avoidance. Interpolated hulls passing near
@@ -16591,7 +14324,7 @@ export class BattleScene extends Component {
       body.x -= center.x / this.hexSize;
       body.y -= center.y / this.hexSize;
       if (Math.hypot(body.x, body.y) > 1 + Math.hypot(body.halfLength, body.halfWidth)) continue;
-      hulls.push(body);
+      hulls.push(tank.destroyed ? { ...body, avoidOnly: true } : body);
     }
     const standingArea = tileHasBridge(tile) ? infantryBridgeStandingArea(tile!.bridgeEnds!) : undefined;
     if (hulls.length === 0 && !standingArea) return offsets;
@@ -16808,65 +14541,48 @@ export class BattleScene extends Component {
    */
   private layoutBattleHud() {
     const { width, height } = visibleSizeInRootSpace(UI_ROOT_SCALE);
-    const margin = 20;
-    const left = -width * 0.5 + margin;
-    const right = width * 0.5 - margin;
-    const top = height * 0.5 - margin;
-    const bottom = -height * 0.5 + margin;
-    const operationY = bottom + BOTTOM_CONTROL_SAFE_INSET;
-
+    const layout = battleHudLayout(width, height, GameSession.isPvp, BattleScene.COMBAT_LOG_H0);
+    const { left, top, bottom, operationY } = layout;
     const hudTransform = this.hudRoot?.getComponent(UITransform);
     hudTransform?.setContentSize(width, height);
     // Off-map aim hexes can extend into the extra area exposed by tall/wide windows.
     this.mapInputNode?.getComponent(UITransform)?.setContentSize(width, height);
 
     this.missionTitleLabel?.node.setPosition(left, top, 0);
-    this.weatherHudLabel?.node.setPosition(left + 550, top, 0);
-    this.pvpHudLabel?.node.setPosition(left, top - HUD_MISSION_TITLE_H - 2, 0);
-    this.pvpTurnTimerRoot?.setPosition(0, top - PVP_TURN_TIMER_H * 0.5, 0);
-
-    const turnInfoY = top - HUD_SHIFT_FOR_MISSION - (GameSession.isPvp ? 28 : 0);
-    this.hudLabel?.node.setPosition(left, turnInfoY, 0);
-    const objectiveStartY = turnInfoY - 48;
+    this.weatherHudLabel?.node.setPosition(layout.weatherX, top, 0);
+    this.pvpHudLabel?.node.setPosition(left, layout.pvpLabelY, 0);
+    this.pvpTurnTimerRoot?.setPosition(0, layout.pvpTimerY, 0);
+    this.hudLabel?.node.setPosition(left, layout.turnInfoY, 0);
     for (let i = 0; i < this.objectiveHudLabels.length; i++) {
-      this.objectiveHudLabels[i]!.node.setPosition(left, objectiveStartY - i * 26, 0);
+      this.objectiveHudLabels[i]!.node.setPosition(left, layout.objectiveStartY - i * 26, 0);
     }
     this.refreshMissionHudPlate();
 
-    const settingsX = right - BATTLE_SETTINGS_R;
-    const topButtonY = top - BATTLE_SETTINGS_R;
-    this.settingsButton?.setPosition(settingsX, topButtonY, 0);
-    this.turnEndListButton?.setPosition(
-      settingsX - BATTLE_SETTINGS_R * 2 - 12,
-      topButtonY,
-      0,
-    );
-    const turnEndButtonX = settingsX - BATTLE_SETTINGS_R * 2 - 12;
-    this.popupResultsToggleRoot?.setPosition(turnEndButtonX - 112, topButtonY, 0);
-
-    if (this.statusPanel) {
-      const statusSize = this.statusPanel.getComponent(UITransform)?.contentSize;
-      if (statusSize) {
-        const panelTop = topButtonY - BATTLE_SETTINGS_R - 10;
-        const panelRight = width * 0.5 - STATUS_PANEL_EDGE_INSET;
-        this.statusPanel.setPosition(panelRight - statusSize.width * 0.5,
-          panelTop - statusSize.height * 0.5, 0);
-      }
+    this.settingsButton?.setPosition(layout.settingsX, layout.topButtonY, 0);
+    this.turnEndListButton?.setPosition(layout.turnEndButtonX, layout.topButtonY, 0);
+    this.popupResultsToggleRoot?.setPosition(layout.popupResultsX, layout.topButtonY, 0);
+    const statusPanel = this.statusPanel;
+    const statusSize = statusPanel?.getComponent(UITransform)?.contentSize;
+    if (statusPanel && statusSize) {
+      statusPanel.setPosition(layout.statusRight - statusSize.width * 0.5,
+        layout.statusTop - statusSize.height * 0.5, 0);
     }
 
     this.chooseBar?.setPosition(0, operationY, 0);
     this.diceTrayRoot?.setPosition(0, operationY, 0);
-    this.endTurnBtn?.setPosition(right - ADVANCE_BTN_W * 0.5, operationY, 0);
-    this.campaignDebugSkipBtn?.setPosition(right - 90, operationY + 74, 0);
-    if (this.enemyDiceTrayRoot) this.placeEnemyDiceTrayRoot(this.enemyDiceTrayRoot);
+    this.endTurnBtn?.setPosition(layout.advanceButtonX, operationY, 0);
+    this.reserveButton?.setPosition(layout.debugSkipX, layout.debugSkipY, 0);
+    this.campaignDebugSkipBtn?.setPosition(layout.debugSkipX, layout.debugSkipY + (this.reserveButton?.active ? 50 : 0), 0);
+    this.enemyDiceTrayRoot?.setPosition(0, operationY, 0);
 
     if (this.combatLogPanel) {
-      const logH = Math.min(BattleScene.COMBAT_LOG_H0, height * 0.6);
+      const logH = layout.combatLogHeight;
       this.combatLogPanel.getComponent(UITransform)?.setContentSize(BattleScene.COMBAT_LOG_W0, logH);
       const scrollNode = this.combatLogScroll?.node;
       const viewNode = this.combatLogViewN;
       const scrollW = BattleScene.COMBAT_LOG_W0 - BattleScene.COMBAT_LOG_PAD * 2;
-      const scrollH = logH - BattleScene.COMBAT_LOG_PAD * 2;
+      const scrollH = logH - BattleScene.COMBAT_LOG_PAD * 2 - (this.reportStrip ? 54 : 0);
+      this.reportStrip?.node.setPosition(146, logH - 31);
       scrollNode?.getComponent(UITransform)?.setContentSize(scrollW, scrollH);
       viewNode?.getComponent(UITransform)?.setContentSize(scrollW, scrollH);
       this.combatLogContent?.setPosition(scrollW * 0.5, scrollH, 0);
@@ -16877,203 +14593,59 @@ export class BattleScene extends Component {
 
   /** 一次性创建 HUD：左上关卡 id+名、回合数、多行目标 + 右下角"结束回合"按钮。无需任何美术资源。 */
   private buildHUD() {
-    const hud = this.hudParent();
-    const plate = new Node('MissionHudPlate');
-    plate.layer = this.node.layer;
-    plate.addComponent(UITransform);
-    plate.addComponent(Graphics);
-    hud.addChild(plate);
-    this.missionHudPlate = plate;
-    // ---- 左上角最上行：关卡名（任务加载后由 `updateHUD` 灌文案）----
-    const mNode = new Node('MissionTitleLabel');
-    mNode.layer = this.node.layer;
-    const mUT = mNode.addComponent(UITransform);
-    mUT.setContentSize(MISSION_HUD_WIDTH - 28, HUD_MISSION_TITLE_H);
-    mUT.setAnchorPoint(0, 1);
-    const mLab = mNode.addComponent(Label);
-    styleMilitaryLabel(mLab);
-    mLab.isBold = true;
-    mLab.fontSize = 26 * TOP_LEFT_HUD_FONT_SCALE;
-    mLab.lineHeight = 30 * TOP_LEFT_HUD_FONT_SCALE;
-    mLab.color = HUD_MISSION_META_COLOR;
-    mLab.horizontalAlign = HorizontalTextAlignment.LEFT;
-    mLab.verticalAlign = VerticalTextAlignment.TOP;
-    mLab.overflow = Label.Overflow.SHRINK;
-    mLab.string = '';
-    mNode.setPosition(-624, 344, 0);
-    hud.addChild(mNode);
-    this.missionTitleLabel = mLab;
-
-    const weatherNode = new Node('WeatherHudLabel');
-    weatherNode.layer = this.node.layer;
-    const weatherUT = weatherNode.addComponent(UITransform);
-    weatherUT.setContentSize(320, 24);
-    weatherUT.setAnchorPoint(0, 1);
-    const weatherLab = weatherNode.addComponent(Label);
-    styleMilitaryLabel(weatherLab);
-    weatherLab.fontSize = 18 * TOP_LEFT_HUD_FONT_SCALE;
-    weatherLab.lineHeight = 22 * TOP_LEFT_HUD_FONT_SCALE;
-    weatherLab.color = new Color(166, 218, 235, 255);
-    weatherLab.horizontalAlign = HorizontalTextAlignment.LEFT;
-    weatherLab.verticalAlign = VerticalTextAlignment.TOP;
-    weatherLab.overflow = Label.Overflow.SHRINK;
-    weatherLab.string = '';
-    weatherNode.setPosition(-74, 344, 0);
-    weatherNode.active = false;
-    hud.addChild(weatherNode);
-    this.weatherHudLabel = weatherLab;
-
-    const pvpNode = new Node('PvpHudLabel');
-    pvpNode.layer = this.node.layer;
-    const pvpUT = pvpNode.addComponent(UITransform);
-    pvpUT.setContentSize(760, 28);
-    pvpUT.setAnchorPoint(0, 1);
-    const pvpLab = pvpNode.addComponent(Label);
-    styleMilitaryLabel(pvpLab);
-    pvpLab.fontSize = 19 * TOP_LEFT_HUD_FONT_SCALE;
-    pvpLab.lineHeight = 24 * TOP_LEFT_HUD_FONT_SCALE;
-    pvpLab.color = new Color(245, 205, 92, 255);
-    pvpLab.horizontalAlign = HorizontalTextAlignment.LEFT;
-    pvpLab.verticalAlign = VerticalTextAlignment.TOP;
-    pvpLab.overflow = Label.Overflow.SHRINK;
-    pvpLab.string = '';
-    pvpNode.setPosition(-624, 344 - HUD_MISSION_TITLE_H - 2, 0);
-    pvpNode.active = false;
-    hud.addChild(pvpNode);
-    this.pvpHudLabel = pvpLab;
-
-    const timerNode = new Node('PvpTurnTimer');
-    timerNode.layer = this.node.layer;
-    const timerUT = timerNode.addComponent(UITransform);
-    timerUT.setContentSize(PVP_TURN_TIMER_W, PVP_TURN_TIMER_H);
-    timerUT.setAnchorPoint(0.5, 0.5);
-    timerNode.setPosition(0, 344, 0);
-    const timerBg = timerNode.addComponent(Graphics);
-    const timerFillNode = new Node('Fill');
-    timerFillNode.layer = this.node.layer;
-    timerFillNode.addComponent(UITransform).setContentSize(PVP_TURN_TIMER_W, PVP_TURN_TIMER_H);
-    timerFillNode.setPosition(0, 0, 0);
-    const timerFill = timerFillNode.addComponent(Graphics);
-    timerNode.addChild(timerFillNode);
-    const timerLabelNode = new Node('Label');
-    timerLabelNode.layer = this.node.layer;
-    timerLabelNode.addComponent(UITransform).setContentSize(PVP_TURN_TIMER_W, PVP_TURN_TIMER_H);
-    const timerLabel = timerLabelNode.addComponent(Label);
-    styleMilitaryLabel(timerLabel);
-    timerLabel.fontSize = 17;
-    timerLabel.lineHeight = 20;
-    timerLabel.color = HUD_TEXT_COLOR;
-    timerLabel.horizontalAlign = HorizontalTextAlignment.CENTER;
-    timerLabel.verticalAlign = VerticalTextAlignment.CENTER;
-    timerLabel.overflow = Label.Overflow.SHRINK;
-    timerLabel.string = '';
-    timerNode.addChild(timerLabelNode);
-    timerNode.active = false;
-    hud.addChild(timerNode);
-    this.pvpTurnTimerRoot = timerNode;
-    this.pvpTurnTimerBg = timerBg;
-    this.pvpTurnTimerFill = timerFill;
-    this.pvpTurnTimerLabel = timerLabel;
-
-    // ---- 第二行：回合数 ----
-    const labelNode = new Node('HUDLabel');
-    labelNode.layer = this.node.layer;
-    const lUT = labelNode.addComponent(UITransform);
-    lUT.setContentSize(MISSION_HUD_WIDTH - 28, 44);
-    lUT.setAnchorPoint(0, 1); // 锚点在左上，方便对齐屏幕角
-    const label = labelNode.addComponent(Label);
-    styleMilitaryLabel(label);
-    label.fontSize = 22 * TOP_LEFT_HUD_FONT_SCALE;
-    label.lineHeight = 26 * TOP_LEFT_HUD_FONT_SCALE;
-    label.color = HUD_TEXT_COLOR;
-    label.horizontalAlign = HorizontalTextAlignment.LEFT;
-    label.verticalAlign = VerticalTextAlignment.TOP;
-    label.enableWrapText = true;
-    label.overflow = Label.Overflow.SHRINK;
-    label.string = t('hud.init');
-    // 相对旧版下推：原顶 y=344
-    labelNode.setPosition(-624, 344 - HUD_SHIFT_FOR_MISSION - (GameSession.isPvp ? 28 : 0), 0);
-    hud.addChild(labelNode);
-    this.hudLabel = label;
-
-    // ---- 回合行下方：多行任务目标 ----
-    const OBJ_FONT = 20 * TOP_LEFT_HUD_FONT_SCALE;
-    const OBJ_LINE = 26;
-    const objStartY = 296 - HUD_SHIFT_FOR_MISSION;
-    for (let i = 0; i < BattleScene.OBJECTIVE_HUD_MAX; i++) {
-      const on = new Node(`ObjectiveHud${i}`);
-      on.layer = this.node.layer;
-      const out = on.addComponent(UITransform);
-      out.setContentSize(MISSION_HUD_WIDTH - 28, OBJ_LINE);
-      out.setAnchorPoint(0, 1);
-      on.setPosition(-624, objStartY - i * OBJ_LINE, 0);
-      const ol = on.addComponent(Label);
-      styleMilitaryLabel(ol);
-      ol.fontSize = OBJ_FONT;
-      ol.lineHeight = OBJ_LINE;
-      ol.horizontalAlign = HorizontalTextAlignment.LEFT;
-      ol.verticalAlign = VerticalTextAlignment.TOP;
-      ol.overflow = Label.Overflow.SHRINK;
-      ol.string = '';
-      ol.color = OBJ_HUD_ACTIVE;
-      on.active = false;
-      hud.addChild(on);
-      this.objectiveHudLabels.push(ol);
+    const refs = buildBattleHudControls({
+      hud: this.hudParent(),
+      layer: this.node.layer,
+      canvasW: CANVAS_W,
+      missionHudWidth: MISSION_HUD_WIDTH,
+      topLeftHudFontScale: TOP_LEFT_HUD_FONT_SCALE,
+      pvpTurnTimerW: PVP_TURN_TIMER_W,
+      objectiveHudMax: BattleScene.OBJECTIVE_HUD_MAX,
+      advanceBtnH: ADVANCE_BTN_H,
+      bottomPhaseRowY: BOTTOM_PHASE_ROW_Y,
+      battleTurnEndListCx: BATTLE_TURNEND_LIST_CX,
+      battleSettingsCx: BATTLE_SETTINGS_CX,
+      battleSettingsCy: BATTLE_SETTINGS_CY,
+      isPvp: GameSession.isPvp,
+      hudTextColor: HUD_TEXT_COLOR,
+      hudMissionMetaColor: HUD_MISSION_META_COLOR,
+      objHudActiveColor: OBJ_HUD_ACTIVE,
+      onAdvanceClicked: () => this.onAdvanceClicked(),
+      onOpenTurnEndEventsReference: () => this.openTurnEndEventsReference(),
+      onOpenBattleSettings: () => this.openBattleSettings(),
+      onBuildPopupResultsToggle: hud => this.buildPopupResultsToggle(hud),
+      onBuildCampaignDebugSkipButton: () => this.buildCampaignDebugSkipButton(),
+      onBuildStatusPanel: () => this.buildStatusPanel(),
+      onDrawEndTurnBg: bg => {
+        this.endTurnBg = bg;
+        this.drawEndTurnBg(false);
+      },
+    });
+    this.missionHudPlate = refs.missionHudPlate;
+    this.missionTitleLabel = refs.missionTitleLabel;
+    this.weatherHudLabel = refs.weatherHudLabel;
+    this.pvpHudLabel = refs.pvpHudLabel;
+    this.pvpTurnTimerRoot = refs.pvpTurnTimerRoot;
+    this.pvpTurnTimerBg = refs.pvpTurnTimerBg;
+    this.pvpTurnTimerFill = refs.pvpTurnTimerFill;
+    this.pvpTurnTimerLabel = refs.pvpTurnTimerLabel;
+    this.hudLabel = refs.hudLabel;
+    this.objectiveHudLabels.push(...refs.objectiveHudLabels);
+    this.endTurnBtn = refs.endTurnBtn;
+    this.endTurnBg = refs.endTurnBg;
+    this.endTurnLabel = refs.endTurnLabel;
+    this.turnEndListButton = refs.turnEndListButton;
+    this.settingsButton = refs.settingsButton;
+    if (BUILD_FEATURES.localPlaytest && !GameSession.isPvp) {
+      const open = () => this.openReserveChoice();
+      const btn = this.makeBattleRectButton(this.hudParent(), CANVAS_W / 2 - 100, BOTTOM_PHASE_ROW_Y + 74,
+        180, 42, PHASE_BTN_MOVE, open);
+      this.reserveButton = btn.node;
+      btn.node.name = 'ReserveDie';
+      btn.node.active = false;
+      this.reserveButtonLabel = this.makeBattleModalLabel(btn.node, t('reserve.open'), 0, 0, 174, 40, 20, HUD_TEXT_COLOR);
+      this.mirrorBattleModalButtonLabel(this.reserveButtonLabel, open);
     }
-
-    // ---- 右下角"结束回合"按钮 ----
-    const btn = new Node('EndTurnButton');
-    btn.layer = this.node.layer;
-    const bUT = btn.addComponent(UITransform);
-    const BTN_W = ADVANCE_BTN_W;
-    const BTN_H = ADVANCE_BTN_H;
-    bUT.setContentSize(BTN_W, BTN_H);
-    bUT.setAnchorPoint(0.5, 0.5);
-    // 与底部阶段条 / 骰子托盘同一水平中线，靠右留边距
-    btn.setPosition(CANVAS_W * 0.5 - BTN_W * 0.5 - 20, BOTTOM_PHASE_ROW_Y, 0);
-
-    // 背景 Graphics（直接挂在 btn 上）
-    const bg = btn.addComponent(Graphics);
-    this.endTurnBg = bg;
-    this.drawEndTurnBg(false);
-
-    // 文字 Label 作为子节点，自动叠在背景之上
-    const txtNode = new Node('Label');
-    txtNode.layer = this.node.layer;
-    const tUT = txtNode.addComponent(UITransform);
-    tUT.setContentSize(BTN_W, BTN_H);
-    const txt = txtNode.addComponent(Label);
-    styleMilitaryLabel(txt);
-    txt.fontSize = 23;
-    txt.lineHeight = 32;
-    txt.color = HUD_TEXT_COLOR;
-    txt.horizontalAlign = HorizontalTextAlignment.CENTER;
-    txt.verticalAlign = VerticalTextAlignment.CENTER;
-    txt.string = t('btn.nextPhase');
-    btn.addChild(txtNode);
-    this.endTurnLabel = txt;
-
-    bindButtonPressScale(btn);
-    btn.on(Node.EventType.TOUCH_END, this.onAdvanceClicked, this);
-    // 初始处于阶段选择态；首次 HUD 刷新前也不能短暂闪出“下一阶段”。
-    btn.active = false;
-    hud.addChild(btn);
-    this.endTurnBtn = btn;
-    this.buildCampaignDebugSkipButton();
-
-    // ---- 右侧谢尔曼状态面板：须先于 ⚙ 创建，否则面板会盖在设置按钮上 ----
-    this.buildStatusPanel();
-
-    // ---- 右上角：事件表（先 addChild）→ 设置（后 addChild，保证 ⚙ 叠在上层可点） ----
-    this.turnEndListButton = this.makeBattleCircleButton(
-      hud, BATTLE_TURNEND_LIST_CX, BATTLE_SETTINGS_CY, BATTLE_SETTINGS_R, '☰',
-      () => this.openTurnEndEventsReference(),
-    ).node;
-    this.buildPopupResultsToggle(hud);
-    this.settingsButton = this.makeBattleCircleButton(
-      hud, BATTLE_SETTINGS_CX, BATTLE_SETTINGS_CY, BATTLE_SETTINGS_R, '⚙',
-      () => this.openBattleSettings(),
-    ).node;
   }
 
   /** A quiet, noninteractive backing keeps mission text legible over terrain. */
@@ -17100,64 +14672,27 @@ export class BattleScene extends Component {
   }
 
   private buildPopupResultsToggle(parent: Node) {
-    const root = new Node('PopupResultsToggle');
-    root.layer = this.node.layer;
-    root.addComponent(UITransform).setContentSize(160, 46);
-    root.setPosition(BATTLE_TURNEND_LIST_CX - 112, BATTLE_SETTINGS_CY, 0);
-
-    const labelNode = new Node('Label');
-    labelNode.layer = this.node.layer;
-    labelNode.addComponent(UITransform).setContentSize(116, 40);
-    labelNode.setPosition(-22, 0, 0);
-    const label = labelNode.addComponent(Label);
-    label.fontSize = 18;
-    label.lineHeight = 22;
-    label.color = HUD_TEXT_COLOR;
-    label.horizontalAlign = HorizontalTextAlignment.RIGHT;
-    label.verticalAlign = VerticalTextAlignment.CENTER;
-    label.overflow = Label.Overflow.SHRINK;
-    label.string = t('battle.hud.popupResults');
-    root.addChild(labelNode);
-
-    const boxNode = new Node('Checkbox');
-    boxNode.layer = this.node.layer;
-    boxNode.addComponent(UITransform).setContentSize(28, 28);
-    boxNode.setPosition(66, 0, 0);
-    const boxGraphics = boxNode.addComponent(Graphics);
-    root.addChild(boxNode);
-
-    bindButtonPressScale(root);
-    root.on(Node.EventType.TOUCH_END, (ev: EventTouch) => {
-      playUiClick();
-      this.popupPlayerAttackResults = !this.popupPlayerAttackResults;
-      this.redrawPopupResultsToggle();
-      ev.propagationStopped = true;
-    }, this);
-    parent.addChild(root);
-    this.popupResultsToggleRoot = root;
-    this.popupResultsToggleLabel = label;
-    this.popupResultsToggleGraphics = boxGraphics;
+    const refs = buildPopupResultsToggleControl(
+      parent,
+      this.node.layer,
+      BATTLE_TURNEND_LIST_CX - 112,
+      BATTLE_SETTINGS_CY,
+      HUD_TEXT_COLOR,
+      () => {
+        this.popupPlayerAttackResults = !this.popupPlayerAttackResults;
+        this.redrawPopupResultsToggle();
+      },
+    );
+    this.popupResultsToggleRoot = refs.root;
+    this.popupResultsToggleLabel = refs.label;
+    this.popupResultsToggleGraphics = refs.graphics;
     this.redrawPopupResultsToggle();
   }
 
   private redrawPopupResultsToggle() {
     const g = this.popupResultsToggleGraphics;
     if (!g) return;
-    g.clear();
-    g.fillColor = new Color(0, 0, 0, 90);
-    g.roundRect(-13, -13, 26, 26, 3);
-    g.fill();
-    g.lineWidth = 2;
-    g.strokeColor = this.popupPlayerAttackResults ? new Color(245, 205, 92, 255) : BTN_BORDER;
-    g.roundRect(-13, -13, 26, 26, 3);
-    g.stroke();
-    if (!this.popupPlayerAttackResults) return;
-    g.lineWidth = 3;
-    g.strokeColor = new Color(114, 240, 138, 255);
-    g.moveTo(-7, 0);
-    g.lineTo(-2, -6);
-    g.lineTo(8, 7);
-    g.stroke();
+    redrawPopupResultsToggleGraphics(g, this.popupPlayerAttackResults, BTN_BORDER);
   }
 
   private buildCampaignDebugSkipButton() {
@@ -17182,58 +14717,141 @@ export class BattleScene extends Component {
 
   private refreshCampaignDebugSkipButton() {
     if (!this.campaignDebugSkipBtn) return;
-    this.campaignDebugSkipBtn.active = !!this.campaignRuntime
+    this.campaignDebugSkipBtn.active = !!this.campaignRuntime && !this.campaignRuntime.junction && !this.campaignRuntime.normandy
       && BUILD_FEATURES.campaignDebugSkip
       && this.outcome === 'ongoing'
       && !this.campaignTransitionActive
       && this.activeCampaignSegmentIndex < this.campaignRuntime.segments.length - 1;
   }
 
+  private resetTurnReport(save?: SaveData, nextSegment = false) {
+    this.reportMarker?.destroy();
+    this.reportMarker = null;
+    if (this.campaignRuntime && this.mission && !GameSession.isPvp) {
+      // Old checkpoints cannot tell us who served before this stage. Start at the restored roster.
+      this.campaignCrew = save?.campaignCrew ? copyCrewArchive(save.campaignCrew)
+        : enterCrewStage(this.mission.sherman, this.activeCampaignSegmentIndex + 1,
+          save ? this.hashStringToSeed(save.missionId) : this.playtestSetupSeed,
+          nextSegment ? this.campaignCrew ?? undefined : undefined);
+    } else this.campaignCrew = null;
+    const book = this.campaignCrew;
+    if (book && this.campaignRuntime?.normandy?.standard) book.campaignLength = 5;
+    if (book && this.mission) syncCrewLevels(book, this.mission.sherman);
+    this.turnReport = !GameSession.isPvp && this.mission ? new TurnReport(this.mission, save?.turnReport,
+      book ? e => recordCrewMemory(book, e) : undefined) : null;
+    if (this.statusCrewTitleLabel) this.statusCrewTitleLabel.string = t(book ? 'crewBook.open' : 'status.row.crewTitle');
+    this.refreshReportStrip();
+  }
+
+  private openCrewFiles(slot?: number) {
+    if (!this.campaignCrew || this.battleModalRoot || this.combatLogReplayOpen) return;
+    if (this.outcome === 'ongoing' && !this.campaignUpgradeChoiceRoot && (this.phase !== 'player' || this.isBusy())) return;
+    this.closeCrewTooltip();
+    this.closeDiePopover();
+    const { panel } = this.openBattleModal(t('crewBook.title'), 990, 612);
+    mountCrewFiles(panel, this.campaignCrew, slot, this.outcome !== 'ongoing');
+    if (this.campaignRuntime?.normandy?.standard && !this.roadPractice) {
+      const show = () => { this.closeBattleModal(); this.openStandardReport(); };
+      const btn = this.makeBattleRectButton(panel, 342, 207, 210, 38, PHASE_BTN_MOVE, show);
+      this.mirrorBattleModalButtonLabel(this.makeBattleModalLabel(btn.node, getLang() === 'en' ? 'Campaign report' : '战役报告',
+        0, 0, 200, 34, 18, HUD_TEXT_COLOR), show);
+    }
+  }
+
+  private campaignCrewRows() {
+    const book = this.campaignCrew!;
+    return battleCrewStatus(this.mission?.sherman).map(status => {
+      const m = assignedMember(book, status.slot);
+      return m ? { ...status, name: crewName(m), result: crewStageResult(m, book.stage) } : status;
+    });
+  }
+
+  private reportFocusTurn(): number {
+    return this.outcome !== 'ongoing' || this.adjacentMoveUsedTurn === this.turn || this.pairedRefundUsedTurn === this.turn
+      || !!this.chosenReserve || this.turnReport?.entries.some(e => e.turn === this.turn && e.type === 'upgrade' && e.effect === 'reserveIn')
+      ? this.turn : Math.max(1, this.turn - 1);
+  }
+
+  private refreshReportStrip() {
+    if (!this.reportStrip || !this.turnReport) return;
+    this.reportStrip.show(this.turnReport.entries, this.reportFocusTurn(), row => this.formatObjectiveHudLine(row));
+  }
+
+  private openTurnReport() {
+    if (!this.mission || !this.turnReport || this.combatLogReplayOpen || this.pendingCombatLogReplay
+        || (this.outcome === 'ongoing' && (this.phase !== 'player' || this.isBusy()))) return;
+    this.closeAllBattleModals();
+    const { panel } = this.openBattleModal(t('report.title'), 808, 560);
+    const initial = this.reportFocusTurn();
+    mountTurnReport(panel, this.turnReport.entries, this.turn, initial, row => this.formatObjectiveHudLine(row),
+      pos => !!this.mission?.map.has(pos) && (!this.mission.data.multiRegion
+        || this.mission.map.sameRegion(this.mission.sherman.pos, pos)), pos => this.locateReportPoint(pos));
+  }
+
+  private locateReportPoint(pos: ReportPoint) {
+    if (!this.mapNode || !this.mission?.map.has(pos)) return;
+    this.closeBattleModal();
+    this.highlightMapPoint(pos, new Color(255, 214, 106));
+  }
+
+  private locateAreaFlag(event: EventTouch) {
+    if (!this.mission || this.battleModalRoot || this.tileInspectModalRoot || GameSession.isPvp) return;
+    const slot = this.objectiveHudLabels.findIndex(l => l.node === event.currentTarget);
+    const flag = activeAreaFlags(this.mission).find(f => f.slot === slot)
+      ?? visibleAreaUnits(this.mission, u => this.isUnitVisible(u)).find(f => f.slot === slot);
+    if (!flag || awaitingDecision(flag.status)) return;
+    event.propagationStopped = true;
+    this.highlightMapPoint(flag.center, areaFlagColor(flag.bonus ? slot : 0),
+      flag.goal.kind === 'evac' ? flag.marker : undefined, 'marker' in flag ? flag.goal.radius : 0);
+  }
+
+  private highlightMapPoint(pos: ReportPoint, color: Color, exit?: Axial, radius = 0) {
+    if (!this.mapNode || !this.mission?.map.has(pos)) return;
+    const pixel = exit ? this.exitFlagPoint(pos, exit) : this.project(pos.q, pos.r);
+    const bounds = this.mapPanBounds();
+    if (bounds) this.applyMapViewPosition(
+      Math.max(bounds.minX, Math.min(bounds.maxX, -pixel.x)),
+      Math.max(bounds.minY, Math.min(bounds.maxY, BOARD_CENTER_OFFSET_Y - pixel.y)));
+    // Highlight the point without inspecting its current occupant or changing fog.
+    this.reportMarker?.destroy();
+    const marker = this.reportMarker = new Node('ReportPoint');
+    marker.layer = this.mapNode.layer;
+    this.mapNode.addChild(marker);
+    marker.setPosition(pixel.x, pixel.y);
+    const ring = marker.addComponent(Graphics);
+    ring.lineWidth = 4;
+    ring.strokeColor = color;
+    if (radius > 0) {
+      ring.fillColor = new Color(color.r, color.g, color.b, 85);
+      for (const tile of this.mission.map.all()) {
+        if (tile.displayOnly || hexDistance(pos, tile.pos) > radius) continue;
+        const p = this.project(tile.pos.q, tile.pos.r);
+        this.traceHexPathOn(ring, p.x - pixel.x, p.y - pixel.y, this.hexSize - 2);
+        ring.fill();
+      }
+    } else {
+      ring.circle(0, 0, this.hexSize * (exit ? .52 : .78));
+      ring.stroke();
+    }
+    this.scheduleOnce(() => {
+      if (marker.isValid) marker.destroy();
+      if (this.reportMarker === marker) this.reportMarker = null;
+    }, 2);
+  }
+
   /** 左下角战斗记录：无边框、直接叠在战场上的固定高度滚动列表。 */
   private buildCombatLog() {
-    const W0 = BattleScene.COMBAT_LOG_W0;
-    const H0 = BattleScene.COMBAT_LOG_H0;
-    const pad = BattleScene.COMBAT_LOG_PAD;
-    const th = BattleScene.COMBAT_LOG_TITLE_H;
-    const lx = -CANVAS_W * 0.5 + 12;
-    const ly = -CANVAS_H * 0.5 + 12;
-
-    const root = new Node('CombatLogRoot');
-    root.layer = this.node.layer;
-    root.addComponent(UITransform).setContentSize(1, 1);
-    root.setPosition(0, 0, 0);
-    this.node.addChild(root);
+    const { root, panel, scroll: sv, view, content } = createCombatLogPanel(
+      this.node, BattleScene.COMBAT_LOG_W0, BattleScene.COMBAT_LOG_H0, BattleScene.COMBAT_LOG_PAD,
+      -CANVAS_W * 0.5 + 12, -CANVAS_H * 0.5 + 12,
+    );
     this.combatLogRoot = root;
-
-    const panel = new Node('CombatLogPanel');
-    panel.layer = this.node.layer;
-    const put = panel.addComponent(UITransform);
-    put.setAnchorPoint(0, 0);
-    put.setContentSize(W0, H0);
-    panel.setPosition(lx, ly, 0);
-    const pbg = panel.addComponent(Graphics);
-    this.combatLogPanelBg = pbg;
-    root.addChild(panel);
     this.combatLogPanel = panel;
-
-    const scrollN = new Node('CombatLogScroll');
-    scrollN.layer = this.node.layer;
-    const sW = W0 - pad * 2;
-    const sH = H0 - pad * 2;
-    const scrollUT = scrollN.addComponent(UITransform);
-    scrollUT.setContentSize(sW, sH);
-    scrollUT.setAnchorPoint(0, 0);
-    scrollN.setPosition(pad, pad, 0);
-    panel.addChild(scrollN);
-    const sv = scrollN.addComponent(ScrollView);
-    sv.vertical = true;
-    sv.horizontal = false;
-    sv.inertia = true;
-    // 无 Mask 的逐行裁切不适合弹性越界：回弹会让顶部半行在边界反复显隐。
-    sv.elastic = false;
-    sv.brake = 0.5;
-    sv.verticalScrollBar = null;
-    sv.horizontalScrollBar = null;
+    if (!GameSession.isPvp) this.reportStrip = createReportStrip(panel, () => this.openTurnReport());
+    this.combatLogViewN = view;
+    this.combatLogContent = content;
+    this.combatLogScroll = sv;
+    const scrollN = sv.node;
     // Inertial scrolling changes the content position after input has ended, so
     // update row visibility from ScrollView movement instead of every game frame.
     scrollN.on(ScrollView.EventType.SCROLLING, this.refreshCombatLogEntryVisibility, this);
@@ -17262,82 +14880,7 @@ export class BattleScene extends Component {
       sv.vertical = true;
     }, this);
 
-    const viewN = new Node('view');
-    viewN.layer = this.node.layer;
-    const vut = viewN.addComponent(UITransform);
-    vut.setAnchorPoint(0, 0);
-    vut.setContentSize(sW, sH);
-    viewN.setPosition(0, 0, 0);
-    scrollN.addChild(viewN);
-    this.combatLogViewN = viewN;
-
-    const contentN = new Node('content');
-    contentN.layer = this.node.layer;
-    const cut = contentN.addComponent(UITransform);
-    cut.setAnchorPoint(0.5, 1);
-    cut.setContentSize(sW - 4, 80);
-    // 与 view 锚点 (0,0)、尺寸 sW×sH 一致：顶中放在视口上沿（勿用默认 view 中心锚点 + (0,sH/2)，否则整段正文会错位到屏角）
-    contentN.setPosition(sW * 0.5, sH, 0);
-    viewN.addChild(contentN);
-    const labN = new Node('Label');
-    labN.layer = this.node.layer;
-    const labUT = labN.addComponent(UITransform);
-    labUT.setAnchorPoint(0, 1);
-    labUT.setContentSize(sW - 4, 80);
-    labN.setPosition(-(sW - 4) * 0.5, 0, 0);
-    contentN.addChild(labN);
-    const lab = labN.addComponent(RichText);
-    // 与标题「战斗记录」同档字号，避免正文过细；行高略大于字号保证正常长宽比
-    lab.fontSize = BattleScene.COMBAT_LOG_BODY_FONT0;
-    lab.lineHeight = BattleScene.COMBAT_LOG_BODY_LINE0;
-    lab.fontColor = new Color(230, 235, 242, 255);
-    lab.horizontalAlign = HorizontalTextAlignment.LEFT;
-    lab.maxWidth = sW - 4;
-    lab.string = '';
-    lab.node.active = false;
-    this.combatLogLabel = lab;
-
-    const plainN = new Node('PlainLabel');
-    plainN.layer = this.node.layer;
-    const plainUT = plainN.addComponent(UITransform);
-    plainUT.setAnchorPoint(0, 1);
-    plainUT.setContentSize(sW - 4, 80);
-    plainN.setPosition(-(sW - 4) * 0.5, 0, 0);
-    contentN.addChild(plainN);
-    const plain = plainN.addComponent(Label);
-    plain.fontSize = BattleScene.COMBAT_LOG_BODY_FONT0;
-    plain.lineHeight = BattleScene.COMBAT_LOG_BODY_LINE0;
-    plain.color = new Color(230, 235, 242, 255);
-    plain.horizontalAlign = HorizontalTextAlignment.LEFT;
-    plain.verticalAlign = VerticalTextAlignment.TOP;
-    plain.overflow = Label.Overflow.RESIZE_HEIGHT;
-    plain.string = '';
-    plain.node.active = false;
-    this.combatLogPlainLabel = plain;
-    this.combatLogContent = contentN;
-    sv.content = contentN;
-    this.combatLogScroll = sv;
-
-    const head = new Node('CombatLogHead');
-    head.layer = this.node.layer;
-    const headUT = head.addComponent(UITransform);
-    headUT.setContentSize(W0 - pad * 2, th);
-    headUT.setAnchorPoint(0, 0);
-    head.setPosition(pad, H0 - th - pad * 0.5, 0);
-    const hl = head.addComponent(Label);
-    hl.fontSize = 15;
-    hl.lineHeight = 18;
-    hl.color = new Color(200, 210, 225, 255);
-    hl.horizontalAlign = HorizontalTextAlignment.LEFT;
-    hl.verticalAlign = VerticalTextAlignment.CENTER;
-    hl.string = '';
-    panel.addChild(head);
-    this.combatLogTitleLab = hl;
-    head.active = false;
-
-    this.applyCombatLogChrome(false);
     this.combatLogLines = [];
-
     // Keep the log below the HUD so overlapping dice render and receive touches first.
     const controls = this.hudRoot ?? this.diceTrayRoot;
     if (controls?.parent === root.parent) root.setSiblingIndex(controls.getSiblingIndex());
@@ -17353,443 +14896,19 @@ export class BattleScene extends Component {
     return Math.max(8, v.contentSize.width - 4);
   }
 
-  private setCombatLogLabelFrame(width: number) {
-    const lab = this.combatLogLabel;
-    const plain = this.combatLogPlainLabel;
-    if (lab) {
-      const lut = lab.node.getComponent(UITransform);
-      if (lut) {
-        lut.setAnchorPoint(0, 1);
-        lut.setContentSize(width, Math.max(1, lut.contentSize.height));
-        lab.node.setPosition(-width * 0.5, 0, 0);
-        lab.maxWidth = width;
-      }
-    }
-    if (plain) {
-      const put = plain.node.getComponent(UITransform);
-      if (put) {
-        put.setAnchorPoint(0, 1);
-        put.setContentSize(width, Math.max(1, put.contentSize.height));
-        plain.node.setPosition(-width * 0.5, 0, 0);
-      }
-    }
-  }
-
-  private applyCombatLogTypography() {
-    const lab = this.combatLogLabel;
-    const plain = this.combatLogPlainLabel;
-    const fontSize = BattleScene.COMBAT_LOG_BODY_FONT0;
-    const lineHeight = BattleScene.COMBAT_LOG_BODY_LINE0;
-    if (lab) {
-      lab.fontSize = fontSize;
-      lab.lineHeight = lineHeight;
-    }
-    if (plain) {
-      plain.fontSize = fontSize;
-      plain.lineHeight = lineHeight;
-    }
-  }
-
-  private combatLogText(entry: CombatLogEntry): string {
-    if (typeof entry === 'string') return entry;
-    const params = entry.params;
-    if (entry.key === 'battleLog.hatch' && params?.stateKey) {
-      return t(entry.key, { state: t(String(params.stateKey)) });
-    }
-    if (entry.key === 'battleLog.diceRoll' && params) {
-      return t(entry.key, {
-        dice: params.dice,
-        count: params.count,
-        phase: t(String(params.phaseKey)),
-        terrain: t(String(params.terrainKey)),
-        hatch: t(String(params.hatchKey)),
-      });
-    }
-    if (entry.key === 'battleLog.diceAutoEnd' && params?.phaseKey) {
-      return t(entry.key, { phase: t(String(params.phaseKey)) });
-    }
-    if (entry.key === 'battleLog.missionLoaded' && params) {
-      return t(entry.key, {
-        name: params.nameKey ? t(String(params.nameKey)) : params.name,
-        tiles: params.tiles,
-        allies: params.allies,
-        enemies: params.enemies,
-      });
-    }
-    if (entry.key === 'battleLog.unitArrived' && params) {
-      return t(entry.key, {
-        unit: t(`unit.name.${params.unitKind}`),
-        q: params.q,
-        r: params.r,
-      });
-    }
-    if (entry.key === 'battleLog.unitTurnDone' && params) {
-      return t(entry.key, {
-        unit: t(`unit.name.${params.unitKind}`),
-        facing: params.facing,
-      });
-    }
-    if (entry.key === 'battleLog.unitEvacuated' && params) {
-      return t(entry.key, {
-        unit: t(`unit.name.${params.unitKind}`),
-        outcome: t(`battleLog.outcome.${params.outcome}`),
-      });
-    }
-    if (entry.key === 'battleLog.truckExitDefeat' && params) {
-      return t(entry.key, { outcome: t(`battleLog.outcome.${params.outcome}`) });
-    }
-    if (entry.key === 'battleLog.move.turn' && params) {
-      return t(entry.key, { dir: params.dir, facing: params.facing });
-    }
-    if (entry.key === 'battleLog.move.drive' && params) {
-      return t(entry.key, {
-        action: t(String(params.actionKey)),
-        q: params.q,
-        r: params.r,
-      });
-    }
-    if (entry.key === 'battleLog.move.doublesDrive' && params) {
-      return t(entry.key, { q: params.q, r: params.r });
-    }
-    if (entry.key === 'battleLog.move.doublesTurn' && params) {
-      return t(entry.key, { dir: params.dir, facing: params.facing });
-    }
-    if (entry.key === 'battleLog.phaseSide' && params) {
-      return t(entry.key, {
-        turn: params.turn,
-        side: t(String(params.sideKey)),
-        count: params.count,
-      });
-    }
-    if ((entry.key === 'battleLog.combatMg' || entry.key === 'battleLog.combatMgAI') && params) {
-      return t(entry.key, {
-        actor: params.actor,
-        diceExpr: params.diceExpr,
-        need: params.need,
-        result: t(String(params.resultKey)),
-      });
-    }
-    if (entry.key === 'battleLog.combat.heResult' && params) {
-      return t(entry.key, {
-        ...params,
-        result: params.resultKey ? t(String(params.resultKey)) : '',
-      });
-    }
-    if (entry.key.startsWith('battleLog.combat.') && params) {
-      if (entry.key === 'battleLog.combat.cannotAttack') {
-        return t(entry.key, { reason: t(String(params.reasonKey ?? 'attack.reason.unknown')) });
-      }
-      const actor = params.actorKey
-        ? t(String(params.actorKey))
-        : params.actorNameKey
-          ? t('actor.enemyPrefix', { name: t(String(params.actorNameKey)) })
-          : String(params.actorText ?? '');
-      const target = params.targetKind ? t(`unit.name.${params.targetKind}`) : '';
-      return t(entry.key, {
-        actor,
-        target,
-        d1: params.d1,
-        d2: params.d2,
-        roll: params.roll,
-        need: params.need,
-        face: params.faceKey ? t(String(params.faceKey)) : params.face,
-        armor: params.armor,
-        pen: params.pen,
-        penDie: params.penDie,
-        penNeed: params.penNeed,
-        dmgDie: params.dmgDie,
-        effect: params.effectKey ? t(String(params.effectKey)) : String(params.effect ?? ''),
-      });
-    }
-    if (entry.key === 'battleLog.misc.fireSuppress' && params) {
-      return t(entry.key, { from: params.from, to: params.to });
-    }
-    return t(entry.key, params);
-  }
-
-  private combatLogEntryTone(entry: CombatLogEntry, text: string): CombatLogTone {
-    if (typeof entry !== 'string') {
-      const params = entry.params;
-      if (entry.key === 'battleLog.misc.fireSuppress') return 'good';
-      if (entry.key === 'battleLog.usCasualtyDefeat') return 'bad';
-      if (entry.key === 'battleLog.combatMg') {
-        return String(params?.resultKey ?? '').endsWith('.hit') ? 'good' : 'bad';
-      }
-      if (entry.key.startsWith('battleLog.combat.')) {
-        if (params?.actorKey === 'actor.player') return 'good';
-        if (params?.actorNameKey) return 'bad';
-      }
-    }
-    if (/^\[AI\]|\[Combat\].*Enemy|\[战斗\].*敌方/.test(text)) return 'bad';
-    if (/^\[玩家\]|\[Player\]|\[Combat\].*Player|\[战斗\].*玩家/.test(text)) return 'good';
-    return 'neutral';
-  }
-
-  private combatLogPhraseColor(phrase: string, tone: CombatLogTone): string {
-    if (COMBAT_LOG_ALWAYS_GOOD.includes(phrase)) return COMBAT_LOG_COLOR.good;
-    if (COMBAT_LOG_ALWAYS_BAD.includes(phrase)) return COMBAT_LOG_COLOR.bad;
-    if (COMBAT_LOG_FIRE_WORDS.includes(phrase)) return tone === 'good' ? COMBAT_LOG_COLOR.good : COMBAT_LOG_COLOR.fire;
-    if (COMBAT_LOG_DAMAGE_WORDS.includes(phrase)) return tone === 'good' ? COMBAT_LOG_COLOR.good : COMBAT_LOG_COLOR.damage;
-    if (COMBAT_LOG_MOBILITY_WORDS.includes(phrase)) return tone === 'good' ? COMBAT_LOG_COLOR.good : COMBAT_LOG_COLOR.mobility;
-    if (COMBAT_LOG_CONTEXTUAL_BAD.includes(phrase)) return tone === 'bad' ? COMBAT_LOG_COLOR.good : COMBAT_LOG_COLOR.bad;
-    if (COMBAT_LOG_CONTEXTUAL_GOOD.includes(phrase)) return tone === 'bad' ? COMBAT_LOG_COLOR.bad : COMBAT_LOG_COLOR.good;
-    return COMBAT_LOG_COLOR.neutral;
-  }
-
-  private escapeCombatLogRichText(text: string): string {
-    return text
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
-  }
-
-  private combatLogGlyphWidth(char: string, fontSize: number): number {
-    if (/\s/.test(char)) return fontSize * 0.38;
-    if (/^[\x00-\x7f]$/.test(char)) {
-      if (/[ilI.,'`:;|!]/.test(char)) return fontSize * 0.34;
-      if (/[mwMW@#%&]/.test(char)) return fontSize * 0.82;
-      return fontSize * 0.62;
-    }
-    // 当前字体的中文/全角字形（含描边）明显宽于字号，按 1.3em 保守估算。
-    return fontSize * 1.3;
-  }
-
-  /**
-   * 不使用 Mask（会污染天气粒子的 stencil），而是在 RichText 标记层按可见宽度截断。
-   * 截断时补齐 color/u/b 等结束标签，确保后续战报不会继承错误样式。
-   */
-  private truncateCombatLogRichLine(
-    richText: string,
-    maxWidth: number,
-    fontSize: number,
-  ): { richText: string; visibleWidth: number } {
-    let out = '';
-    let visibleWidth = 0;
-    let i = 0;
-    const openTags: string[] = [];
-    while (i < richText.length) {
-      if (richText[i] === '<') {
-        const end = richText.indexOf('>', i);
-        if (end < 0) break;
-        const token = richText.slice(i, end + 1);
-        const close = /^<\/([a-z]+)/i.exec(token);
-        const open = /^<([a-z]+)/i.exec(token);
-        if (close) {
-          const idx = openTags.lastIndexOf(close[1].toLowerCase());
-          if (idx >= 0) openTags.splice(idx, 1);
-        } else if (open && !token.endsWith('/>')) {
-          openTags.push(open[1].toLowerCase());
-        }
-        out += token;
-        i = end + 1;
-        continue;
-      }
-      if (richText[i] === '&') {
-        const end = richText.indexOf(';', i);
-        if (end > i) {
-          const token = richText.slice(i, end + 1);
-          const width = this.combatLogGlyphWidth('&', fontSize);
-          if (visibleWidth + width > maxWidth) break;
-          out += token;
-          visibleWidth += width;
-          i = end + 1;
-          continue;
-        }
-      }
-      const codePoint = richText.codePointAt(i);
-      if (codePoint === undefined) break;
-      const char = String.fromCodePoint(codePoint);
-      const width = this.combatLogGlyphWidth(char, fontSize);
-      if (visibleWidth + width > maxWidth) break;
-      out += char;
-      visibleWidth += width;
-      i += char.length;
-    }
-    for (let tagIndex = openTags.length - 1; tagIndex >= 0; tagIndex--) {
-      out += `</${openTags[tagIndex]}>`;
-    }
-    return { richText: out, visibleWidth };
-  }
-
-  private colorCombatLogPhrase(phrase: string, tone: CombatLogTone): string {
-    const color = this.combatLogPhraseColor(phrase, tone);
-    return `<color=${color}>${this.escapeCombatLogRichText(phrase)}</color>`;
-  }
-
-  private isAsciiWordChar(ch: string | undefined): boolean {
-    return !!ch && /[A-Za-z0-9_]/.test(ch);
-  }
-
-  private combatLogPhraseAt(text: string, phrase: string, index: number): boolean {
-    if (!text.startsWith(phrase, index)) return false;
-    if (!/^[A-Za-z0-9_ ]+$/.test(phrase)) return true;
-    return !this.isAsciiWordChar(text[index - 1]) && !this.isAsciiWordChar(text[index + phrase.length]);
-  }
-
-  private combatLogRichLine(entry: CombatLogEntry): string {
-    const text = this.combatLogText(entry);
-    const tone = this.combatLogEntryTone(entry, text);
-    let out = '';
-    for (let i = 0; i < text.length;) {
-      const phrase = COMBAT_LOG_HIGHLIGHT_WORDS.find(w => this.combatLogPhraseAt(text, w, i));
-      if (phrase) {
-        out += this.colorCombatLogPhrase(phrase, tone);
-        i += phrase.length;
-      } else {
-        out += this.escapeCombatLogRichText(text[i]);
-        i += 1;
-      }
-    }
-    return out;
-  }
-
-  private combatLogIsVisible(entry: CombatLogEntry): boolean {
-    if (typeof entry === 'string') return false;
-    return entry.key === 'battleLog.playerTurnStart'
-      || entry.key === 'battleLog.combatMg'
-      || entry.key === 'battleLog.combatMgAI'
-      || entry.key === 'battleLog.combat.heResult'
-      || entry.key === 'battleLog.usCasualtyCheck'
-      || entry.key === 'battleLog.fireCheckResult'
-      || entry.key === 'battleLog.turnEndResult'
-      || ['battleLog.combat.miss', 'battleLog.combat.ricochet', 'battleLog.combat.directDestroy', 'battleLog.combat.damage']
-        .includes(entry.key);
-  }
-
-  private combatLogDisplayText(entry: CombatLogEntry): string {
-    if (typeof entry !== 'string' && entry.regionId) {
-      const plain = { ...entry, regionId: undefined };
-      return `[${entry.regionId} · ${entry.regionTurn}] ${this.combatLogDisplayText(plain)}`;
-    }
-    if (typeof entry !== 'string' && entry.key === 'battleLog.playerTurnStart') {
-      return t('battleLog.turnDivider', { turn: entry.params?.turn ?? '' });
-    }
-    if (typeof entry !== 'string' && entry.replay?.kind === 'turnEnd') {
-      return t('battleLog.turnEndResult', {
-        dice: entry.replay.dice.reduce((sum, die) => sum + die, 0),
-        result: t(entry.replay.effectKey),
-      });
-    }
-    if (typeof entry !== 'string' && entry.replay?.kind === 'casualty') {
-      return t('battleLog.usCasualtyDelta', { hits: entry.replay.hits });
-    }
-    if (typeof entry !== 'string' && entry.replay?.kind === 'fire') {
-      return t('battleLog.fireCheckSummary', { result: this.combatLogFireResultText(entry.replay) });
-    }
-    if (typeof entry !== 'string' && entry.replay?.kind === 'attack') {
-      const replay = entry.replay;
-      const report = replay.report;
-      let result = t('battleLog.combat.resultMiss');
-      if (replay.highExplosiveReport) {
-        result = report.hit && entry.params?.resultKey ? t(String(entry.params.resultKey)) : result;
-      } else if (replay.mg) {
-        result = report.hit || replay.secondaryMGReport?.hit === true ? t('battleLog.combatMg.hit') : result;
-      }
-      else if (report.hit && !report.penetrated) result = t('dice.panel.outcomeRic');
-      else if (report.hit) result = combatLogDamageOutcomeLabel(report).text;
-      const commanderResult = report.hit && report.commanderKilledByHitDoubles
-        ? t('battleLog.combat.commanderKia')
-        : '';
-      const settledResult = `${result}${commanderResult ? `；${commanderResult}` : ''}`;
-      const collateral = replay.highExplosiveCollateral
-        ?.map(item => `${unitDisplayName(item.target.kind)}：${item.report.hit
-          ? this.highExplosiveOutcomeLabel(item.report).text
-          : t('battleLog.combat.resultMiss')}`)
-        .join('；');
-      const attackerLabel = unitDisplayName(replay.attackerKind);
-      const targetLabel = unitDisplayName(replay.targetKind);
-      return `${attackerLabel} → ${targetLabel}：${settledResult}${collateral ? `；${collateral}` : ''}`;
-    }
-    return this.combatLogText(entry).replace(/^\[[^\]]+\]\s*/, '');
-  }
-
-  private combatLogDisplayRichLine(entry: CombatLogEntry): string {
-    if (typeof entry !== 'string' && entry.regionId) {
-      return `<color=#b8b092>[${entry.regionId} · ${entry.regionTurn}]</color> `
-        + this.combatLogDisplayRichLine({ ...entry, regionId: undefined });
-    }
-    if (typeof entry !== 'string' && entry.key === 'battleLog.playerTurnStart') {
-      return `<color=#f1d77a><b>${this.escapeCombatLogRichText(this.combatLogDisplayText(entry))}</b></color>`;
-    }
-    if (typeof entry !== 'string'
-      && (entry.replay?.kind === 'turnEnd' || entry.replay?.kind === 'casualty' || entry.replay?.kind === 'fire')) {
-      const display = this.escapeCombatLogRichText(this.combatLogDisplayText(entry));
-      return `<u>${display}</u>`;
-    }
-    if (typeof entry !== 'string' && entry.replay?.kind === 'attack') {
-      const replay = entry.replay;
-      const report = replay.report;
-      let result = t('battleLog.combat.resultMiss');
-      if (replay.highExplosiveReport) {
-        result = report.hit && entry.params?.resultKey ? t(String(entry.params.resultKey)) : result;
-      } else if (replay.mg) {
-        result = report.hit || replay.secondaryMGReport?.hit === true ? t('battleLog.combatMg.hit') : result;
-      }
-      else if (report.hit && !report.penetrated) result = t('dice.panel.outcomeRic');
-      else if (report.hit) result = combatLogDamageOutcomeLabel(report).text;
-      const commanderResult = report.hit && report.commanderKilledByHitDoubles
-        ? t('battleLog.combat.commanderKia')
-        : '';
-      const richName = (name: string, tone?: CombatLogUnitTone) => {
-        const safe = this.escapeCombatLogRichText(name);
-        return tone ? `<color=${COMBAT_LOG_UNIT_COLOR[tone]}>${safe}</color>` : safe;
-      };
-      const outcomeTone: CombatLogTone = replay.attackerTone === 'enemy' ? 'bad' : 'good';
-      const richResult = (text: string) => {
-        const safe = this.escapeCombatLogRichText(text);
-        return `<color=${this.combatLogPhraseColor(text, outcomeTone)}>${safe}</color>`;
-      };
-      const collateral = replay.highExplosiveCollateral
-        ?.map(item => {
-          const targetName = unitDisplayName(item.target.kind);
-          const outcome = item.report.hit
-            ? this.highExplosiveOutcomeLabel(item.report).text
-            : t('battleLog.combat.resultMiss');
-          return `；${richName(targetName, this.combatLogUnitTone(item.target))}：${richResult(outcome)}`;
-        })
-        .join('') ?? '';
-      const attackerLabel = unitDisplayName(replay.attackerKind);
-      const targetLabel = unitDisplayName(replay.targetKind);
-      const richCommanderResult = commanderResult ? `；${richResult(commanderResult)}` : '';
-      return `<u>${richName(attackerLabel, replay.attackerTone)} → ${richName(targetLabel, replay.targetTone)}：${richResult(result)}${richCommanderResult}${collateral}</u>`;
-    }
-    const original = this.combatLogText(entry);
-    const display = this.combatLogDisplayText(entry);
-    const rich = this.combatLogRichLine(entry);
-    const prefix = original.length - display.length;
-    const body = prefix > 0 ? rich.replace(/^\[[^<\]]+\]\s*/, '') : rich;
-    return typeof entry !== 'string' && entry.replay ? `<u>${body}</u>` : body;
+  private combatLogDisplayLine(entry: CombatLogEntry, rich = false): string {
+    return formatCombatLogSummary(entry, {
+      translate: t,
+      unitName: unitDisplayName,
+      unitTone: unit => this.combatLogUnitTone(unit),
+      damage: report => combatLogDamageOutcomeLabel(report).text,
+      highExplosive: report => this.highExplosiveOutcomeLabel(report).text,
+    }, rich);
   }
 
   private combatLogUnitTone(unit: Unit): CombatLogUnitTone {
     if (unit === this.mission?.sherman) return 'player';
     return unit.sideId === 'enemy' ? 'enemy' : 'ally';
-  }
-
-  private combatLogFireResultText(replay: Extract<CombatLogReplay, { kind: 'fire' }>): string {
-    const params = replay.resultParams ?? {};
-    if (params.roleKey) {
-      return t(replay.resultKey, { ...params, role: t(String(params.roleKey)) });
-    }
-    return t(replay.resultKey, params);
-  }
-
-  /** 战报已有阵营色，去掉“敌方/友军”文字前缀，弹窗标题仍保留完整称呼。 */
-  private combatLogUnitLabel(label: string, tone?: CombatLogUnitTone): string {
-    const key = tone === 'enemy' ? 'actor.enemyPrefix' : tone === 'ally' ? 'actor.allyPrefix' : null;
-    if (!key) return label;
-    const marker = '__COMBAT_LOG_UNIT__';
-    const template = t(key, { name: marker });
-    const markerIndex = template.indexOf(marker);
-    if (markerIndex < 0) return label;
-    const prefix = template.slice(0, markerIndex);
-    const suffix = template.slice(markerIndex + marker.length);
-    if (!label.startsWith(prefix) || !label.endsWith(suffix)) return label;
-    return label.slice(prefix.length, suffix ? -suffix.length : undefined).trim();
-  }
-
-  private activeCombatLogTextNode(): Node | null {
-    return this.combatLogLabel?.node ?? null;
   }
 
   /** 写入战斗 UI 记录（并保留 console 便于开发器查看） */
@@ -17809,7 +14928,7 @@ export class BattleScene extends Component {
         ...entry, regionId: regionAt(this.mission, this.mission.sherman.pos) ?? undefined, regionTurn: this.turn,
       };
     }
-    console.log(this.combatLogText(entry));
+    console.log(localizeCombatLogEntry(entry, t));
     this.combatLogLines.push(entry);
     let removed: CombatLogEntry[] = [];
     if (!this.mission?.data.multiRegion && this.combatLogLines.length > BattleScene.COMBAT_LOG_MAX) {
@@ -17821,7 +14940,7 @@ export class BattleScene extends Component {
     // rows whose backing entries aged out, then append the one new row.
     let renderedRowsChanged = false;
     for (const oldEntry of removed) {
-      if (!this.combatLogIsVisible(oldEntry)) continue;
+      if (!combatLogIsVisible(oldEntry)) continue;
       const oldNode = this.combatLogEntryNodes.shift();
       if (oldNode?.isValid) {
         oldNode.active = false;
@@ -17829,7 +14948,7 @@ export class BattleScene extends Component {
       }
       renderedRowsChanged = true;
     }
-    if (this.combatLogIsVisible(entry)) {
+    if (combatLogIsVisible(entry)) {
       const row = this.createCombatLogEntryNode(entry, this.getCombatLogBodyWidth());
       this.combatLogContent.addChild(row);
       this.combatLogEntryNodes.push(row);
@@ -17845,7 +14964,7 @@ export class BattleScene extends Component {
       node.destroy();
     }
     this.combatLogEntryNodes = [];
-    const entries = this.combatLogLines.filter(entry => this.combatLogIsVisible(entry));
+    const entries = this.combatLogLines.filter(combatLogIsVisible);
     const width = this.getCombatLogBodyWidth();
     for (const entry of entries) {
       const row = this.createCombatLogEntryNode(entry, width);
@@ -17857,79 +14976,23 @@ export class BattleScene extends Component {
 
   private createCombatLogEntryNode(entry: CombatLogEntry, width: number): Node {
     const turnDivider = typeof entry !== 'string' && entry.key === 'battleLog.playerTurnStart';
-    const fontSize = turnDivider ? 16 : BattleScene.COMBAT_LOG_BODY_FONT0;
-    const textInset = turnDivider ? 12 : 0;
-    const maxRowWidth = Math.min(width, BattleScene.COMBAT_LOG_TEXT_MAX_W);
-    const maxTextWidth = Math.max(1, maxRowWidth - textInset - 6);
-    const truncated = this.truncateCombatLogRichLine(
-      this.combatLogDisplayRichLine(entry),
-      maxTextWidth,
-      fontSize,
-    );
-    // 所有记录（包括回合标题）都只占实际文字宽度，且绝不超过左下角安全区。
-    const rowWidth = turnDivider
-      ? Math.min(maxRowWidth, Math.max(1, textInset + Math.ceil(truncated.visibleWidth) + 10))
-      : Math.min(maxRowWidth, Math.max(1, Math.ceil(truncated.visibleWidth) + 2));
-    const row = new Node('CombatLogEntry');
-    row.layer = this.node.layer;
-    const rowUt = row.addComponent(UITransform);
-    rowUt.setAnchorPoint(0, 1);
-    rowUt.setContentSize(rowWidth, turnDivider ? 26 : BattleScene.COMBAT_LOG_BODY_LINE0);
-    if (turnDivider) {
-      // 半透明暖金底条和左侧亮线把回合分段从可点击结果中明显区分出来。
-      const band = new Node('TurnDividerBand');
-      band.layer = this.node.layer;
-      const bandUt = band.addComponent(UITransform);
-      bandUt.setAnchorPoint(0, 1);
-      bandUt.setContentSize(rowWidth, 26);
-      const bandGraphics = band.addComponent(Graphics);
-      bandGraphics.fillColor = new Color(54, 48, 27, 205);
-      bandGraphics.roundRect(0, -26, rowWidth, 26, 4);
-      bandGraphics.fill();
-      bandGraphics.fillColor = new Color(224, 190, 75, 255);
-      bandGraphics.rect(0, -26, 4, 26);
-      bandGraphics.fill();
-      row.addChild(band);
-    }
-    const textNode = new Node('Text');
-    textNode.layer = this.node.layer;
-    const textUt = textNode.addComponent(UITransform);
-    textUt.setAnchorPoint(0, turnDivider ? 0.5 : 1);
-    textUt.setContentSize(Math.max(1, rowWidth - textInset), turnDivider ? 26 : BattleScene.COMBAT_LOG_BODY_LINE0);
-    textNode.setPosition(textInset, turnDivider ? -13 : 0, 0);
-    row.addChild(textNode);
-    if (turnDivider) {
-      const label = textNode.addComponent(Label);
-      label.fontSize = fontSize;
-      label.lineHeight = 20;
-      label.color = new Color(241, 215, 122, 255);
-      label.horizontalAlign = HorizontalTextAlignment.LEFT;
-      label.verticalAlign = VerticalTextAlignment.CENTER;
-      label.overflow = Label.Overflow.CLAMP;
-      label.string = this.combatLogDisplayText(entry);
-      return row;
-    }
-    const rich = textNode.addComponent(RichText);
-    rich.fontSize = fontSize;
-    rich.lineHeight = BattleScene.COMBAT_LOG_BODY_LINE0;
-    rich.fontColor = new Color(228, 233, 240, 255);
-    rich.horizontalAlign = HorizontalTextAlignment.LEFT;
-    // 文本已按可见宽度截断；关闭 RichText 自动换行，确保每条记录严格保持单行。
-    rich.maxWidth = 0;
-    rich.string = truncated.richText;
-    (rich as any).updateRenderData?.(true);
-    const h = Math.max(BattleScene.COMBAT_LOG_BODY_LINE0, textUt.contentSize.height);
-    // RichText 更新字形后可能自行扩张 UITransform；重设为可见文本范围以同步子节点命中区。
-    textUt.setContentSize(Math.max(1, rowWidth - textInset), h);
-    rowUt.setContentSize(rowWidth, h);
-    if (typeof entry !== 'string' && entry.replay) {
+    const row = renderCombatLogRow({
+      width,
+      layer: this.node.layer,
+      bodyFontSize: BattleScene.COMBAT_LOG_BODY_FONT0,
+      bodyLineHeight: BattleScene.COMBAT_LOG_BODY_LINE0,
+      richText: this.combatLogDisplayLine(entry, true),
+      title: turnDivider ? this.combatLogDisplayLine(entry) : undefined,
+    });
+    const replay = !turnDivider && typeof entry !== 'string' ? entry.replay : undefined;
+    if (replay) {
       row.on(Node.EventType.TOUCH_END, (event: EventTouch) => {
         if (this.combatLogTouchTargetsMap || this.shouldCombatLogTouchTargetMap(event)) return;
         const start = event.getStartLocation();
         const end = event.getLocation();
         if (Math.hypot(end.x - start.x, end.y - start.y) > 12) return;
         playUiClick();
-        this.requestCombatLogReplay(entry.replay!);
+        this.requestCombatLogReplay(replay);
         event.propagationStopped = true;
       }, this);
     }
@@ -17938,30 +15001,24 @@ export class BattleScene extends Component {
 
   private layoutCombatLogEntryNodes() {
     const content = this.combatLogContent;
-    const ut = content?.getComponent(UITransform);
-    if (!content || !ut || !this.combatLogScroll) return;
+    const transform = content?.getComponent(UITransform);
+    const scroll = this.combatLogScroll;
+    if (!content || !transform || !scroll) return;
     const width = this.getCombatLogBodyWidth();
-    let y = 0;
-    for (const row of this.combatLogEntryNodes) {
-      const h = row.getComponent(UITransform)?.contentSize.height ?? BattleScene.COMBAT_LOG_BODY_LINE0;
-      row.setPosition(-width * 0.5, -y, 0);
-      y += h + 2;
+    const viewHeight = this.combatLogViewN?.getComponent(UITransform)?.contentSize.height;
+    const rowHeights = this.combatLogEntryNodes.map(row =>
+      row.getComponent(UITransform)?.contentSize.height ?? BattleScene.COMBAT_LOG_BODY_LINE0);
+    const layout = layoutCombatLogRows(rowHeights, viewHeight ?? 40, BattleScene.COMBAT_LOG_BOTTOM_PAD);
+    this.combatLogEntryNodes.forEach((row, index) => row.setPosition(-width * 0.5, layout.rowY[index], 0));
+    transform.setContentSize(width, layout.contentHeight);
+
+    // 高度和贴底位置同帧提交，避免下一帧才跳到新位置。
+    if (scroll.isValid && viewHeight !== undefined) {
+      scroll.stopAutoScroll();
+      content.setPosition(width * 0.5, viewHeight, 0);
+      if (layout.scrollToBottom) scroll.scrollToBottom(0);
+      else scroll.scrollToTop(0);
     }
-    const viewH = this.combatLogViewN?.getComponent(UITransform)?.contentSize.height ?? 40;
-    const rowsHeight = Math.max(0, y - 2);
-    const usedHeight = rowsHeight + BattleScene.COMBAT_LOG_BOTTOM_PAD;
-    const contentHeight = Math.max(40, viewH, usedHeight);
-    // 短列表占满整个视口，并把全部行整体推到底部；新增行自然从下向上累积。
-    const topInset = Math.max(0, contentHeight - usedHeight);
-    if (topInset > 0) {
-      for (const row of this.combatLogEntryNodes) {
-        row.setPosition(row.position.x, row.position.y - topInset, 0);
-      }
-    }
-    ut.setContentSize(width, contentHeight);
-    // 高度和贴底位置必须同帧提交，避免先用旧偏移显示一帧、下一帧再跳到新位置。
-    this.syncCombatLogScrollAfterLayout();
-    // 新记录创建后默认 active；按最终滚动位置裁剪，避免在顶部闪现。
     this.refreshCombatLogEntryVisibility();
   }
 
@@ -17978,50 +15035,8 @@ export class BattleScene extends Component {
     for (const row of this.combatLogEntryNodes) {
       if (!row.isValid) continue;
       const rowH = row.getComponent(UITransform)?.contentSize.height ?? BattleScene.COMBAT_LOG_BODY_LINE0;
-      const rowTop = contentTopY + row.position.y;
-      const rowBottom = rowTop - rowH;
-      // 没有 stencil Mask 时不能展示半行，否则完整字形会溢出视口。留半像素容差消除浮点抖动。
-      row.active = rowTop <= viewH + 0.5 && rowBottom >= -0.5;
+      row.active = combatLogRowIsVisible(contentTopY, row.position.y, rowH, viewH);
     }
-  }
-
-  /** 短列表固定贴底；超出视口后滚到最下方显示最新记录。 */
-  private syncCombatLogScrollAfterLayout() {
-    const sv = this.combatLogScroll;
-    const viewN = this.combatLogViewN;
-    const contentN = this.combatLogContent;
-    if (!sv?.isValid || !viewN || !contentN) return;
-    const vh = viewN.getComponent(UITransform)!.contentSize.height;
-    const cut = contentN.getComponent(UITransform)!;
-    const h = Math.max(40, cut.contentSize.height);
-    sv.stopAutoScroll();
-    contentN.setPosition(this.getCombatLogBodyWidth() * 0.5, vh, 0);
-    const eps = 2;
-    if (h > vh + eps) sv.scrollToBottom(0);
-    else sv.scrollToTop(0);
-    this.refreshCombatLogEntryVisibility();
-  }
-
-  private applyCombatLogChrome(_expanded: boolean) {
-    const p = this.combatLogPanel;
-    const bg = this.combatLogPanelBg;
-    const lab = this.combatLogLabel;
-    const plain = this.combatLogPlainLabel;
-    const tl = this.combatLogTitleLab;
-    if (!p || !bg || !lab || !plain || !tl) return;
-    // 战斗记录直接显示在战场上，不绘制面板底色或边框。
-    lab.fontColor = new Color(228, 233, 240, 255);
-    plain.color = new Color(228, 233, 240, 255);
-    tl.color = new Color(190, 200, 215, 255);
-    const utp = p.getComponent(UITransform)!;
-    const w = utp.contentSize.width;
-    const h = utp.contentSize.height;
-    bg.clear();
-    void w; void h;
-  }
-
-  private setCombatLogExpanded(expanded: boolean) {
-    void expanded;
   }
 
   private shouldCombatLogTouchTargetMap(event: EventTouch): boolean {
@@ -18051,63 +15066,48 @@ export class BattleScene extends Component {
     if (this.isOutcomeBattlefieldReview()) this.closeOutcomeReviewDetails();
     this.pendingCombatLogReplay = null;
     this.combatLogReplayOpen = true;
-    if (replay.kind === 'attack') {
-      this.startDiceShow(replay.report, unitDisplayName(replay.attackerKind), unitDisplayName(replay.targetKind), () => {
+    const prepared = prepareCombatLogReplay(replay, t);
+    if (prepared.kind === 'attack') {
+      this.startDiceShow(prepared.report, prepared.attacker, prepared.target, () => {
         this.finishCombatLogReplay();
-      }, {
-        mg: replay.mg, fireEffectPlayed: true, requireManualClose: true,
-        showSettled: true,
-        highExplosiveReport: replay.highExplosiveReport,
-        highExplosiveCollateral: replay.highExplosiveCollateral,
-        secondaryMGReport: replay.secondaryMGReport,
-      });
+      }, prepared.options);
       return true;
     }
-    if (replay.kind === 'fire') {
-      const refs = this.buildFireCheckEventPanel(replay.dice);
-      replay.dice.forEach((die, i) => this.setDieLabelFace(refs.dieLabels[i], die));
-      refs.sumLabel.string = t(replay.introKey, replay.introParams);
-      refs.bodyLabel.string = replay.bodyText;
+    if (prepared.kind === 'fire') {
+      const { state } = prepared;
+      const refs = this.buildFireCheckEventPanel(state.allDice);
+      state.allDice.forEach((die, i) => this.setDieLabelFace(refs.dieLabels[i], die));
+      refs.sumLabel.string = prepared.introText;
+      refs.bodyLabel.string = state.bodyText;
       refs.confirmButton.active = true;
-      this.fireCheckEventUI = {
-        ...refs, stage: 'hold', t: 0, allDice: replay.dice, introKey: replay.introKey,
-        introParams: replay.introParams, bodyText: replay.bodyText,
-        resultText: this.combatLogFireResultText(replay), resultKey: replay.resultKey,
-        resultParams: replay.resultParams, ruleModalRoot: null,
-        apply: () => {}, onComplete: () => this.finishCombatLogReplay(), historyReplay: true,
-      };
+      this.fireCheckEventUI = { ...refs, ...state, onComplete: () => this.finishCombatLogReplay() };
       return true;
     }
-    if (replay.kind === 'casualty') {
-      const refs = this.buildUsCasualtyEventPanel(replay.dice.length, Math.max(1, replay.providerText.split('\n').length));
-      replay.dice.forEach((die, i) => this.setUsCasualtyDieFace(refs.dieLabels[i], die, die === 6));
-      refs.providerLabel.string = replay.providerText;
-      refs.resultLabel.string = replay.resultText;
+    if (prepared.kind === 'casualty') {
+      const { state } = prepared;
+      const refs = this.buildUsCasualtyEventPanel(state.dice.length, prepared.providerLines);
+      state.dice.forEach((die, i) => this.setUsCasualtyDieFace(refs.dieLabels[i], die, die === 6));
+      refs.providerLabel.string = prepared.providerText;
+      refs.resultLabel.string = prepared.resultText;
       refs.confirmButton.active = true;
-      this.usCasualtyEventUI = {
-        ...refs, stage: 'hold', t: 0, dice: replay.dice, hits: replay.hits, limit: replay.limit,
-        applied: true, historyReplay: true,
-      };
+      this.usCasualtyEventUI = { ...refs, ...state };
       return true;
     }
-    const refs = this.buildTurnEndEventPanel(replay.dice, replay.extraPhases, replay.bodyKey, replay.bodyParams, replay.effectKey);
-    replay.dice.forEach((die, i) => this.setDieLabelFace(refs.dieLabels[i], die));
+    const { state } = prepared;
+    const refs = this.buildTurnEndEventPanel(
+      state.primaryDice, state.extraPhases, state.bodyKey, state.bodyParams, state.effectKey,
+    );
+    state.primaryDice.forEach((die, i) => this.setDieLabelFace(refs.dieLabels[i], die));
     refs.eventVerdictLabel.string = refs.eventResult;
-    replay.extraPhases.forEach((phase, index) => {
+    state.extraPhases.forEach((phase, index) => {
       const row = refs.extraRows[index];
       row.root.active = true;
       phase.dice.forEach((die, i) => this.setDieLabelFace(row.dice[i], die));
       row.verdict.string = row.result;
     });
-    refs.bodyLabel.string = this.turnEndBodyText(replay.bodyKey, replay.bodyParams);
+    refs.bodyLabel.string = this.turnEndBodyText(state.bodyKey, state.bodyParams);
     refs.confirmButton.active = true;
-    this.turnEndEventUI = {
-      ...refs, stage: 'hold', t: 0, primaryDice: replay.dice, bodyKey: replay.bodyKey,
-      bodyParams: replay.bodyParams, effectName: t(replay.effectKey), effectKey: replay.effectKey,
-      effectType: 'none', apply: () => {},
-      extraPhases: replay.extraPhases, extraIdx: replay.extraPhases.length, effectApplied: true,
-      historyReplay: true,
-    };
+    this.turnEndEventUI = { ...refs, ...state };
     return true;
   }
 
@@ -18263,6 +15263,7 @@ export class BattleScene extends Component {
     // 1) 乘员区（在「谢尔曼状态」之下）
     this.statusCrewTitleLabel = this.makeCenteredLabel(panel, t('status.row.crewTitle'),
       0, crewTitleY, W - 20, 22, 18 * STATUS_PANEL_FONT_SCALE, STATUS_TITLE_COLOR);
+    if (GameSession.isCampaign) this.statusCrewTitleLabel.node.on(Node.EventType.TOUCH_END, () => this.openCrewFiles());
 
     this.statusCrewIcons = [];
     this.statusCrewDeadMarkers = [];
@@ -18280,6 +15281,7 @@ export class BattleScene extends Component {
       icon.sizeMode = Sprite.SizeMode.CUSTOM;
       panel.addChild(iconNode);
       this.assignCrewStatusIcon(icon, iconNode, i + 1);
+      if (GameSession.isCampaign) iconNode.on(Node.EventType.TOUCH_END, () => this.openCrewFiles(i + 1));
       iconNode.on(Node.EventType.MOUSE_ENTER, (event: EventMouse) => {
         this.showCrewTooltip(i + 1, event);
       }, this);
@@ -18385,67 +15387,24 @@ export class BattleScene extends Component {
   private showCrewTooltip(slot: number, event: EventMouse): void {
     if (slot < 1 || slot > STATUS_CREW_SLOT_COUNT) return;
     this.closeCrewTooltip();
-
-    const W = 350;
-    const H = 132;
-    const PAD = 14;
-    const ICON_SIZE = 54;
-    const root = new Node(`CrewTooltip${slot}`);
-    root.layer = this.node.layer;
-    const rootTransform = root.addComponent(UITransform);
-    rootTransform.setContentSize(W, H);
-    rootTransform.setAnchorPoint(0.5, 0.5);
-
-    const bg = root.addComponent(Graphics);
-    drawFieldPanel(bg, W, H, new Color(29, 34, 27, 250), STATUS_PANEL_BORDER, STATUS_TITLE_COLOR);
-
-    const iconNode = new Node('CrewIcon');
-    iconNode.layer = this.node.layer;
-    iconNode.addComponent(UITransform).setContentSize(ICON_SIZE, ICON_SIZE);
-    iconNode.setPosition(-W / 2 + PAD + ICON_SIZE / 2, H / 2 - PAD - ICON_SIZE / 2, 0);
-    const icon = iconNode.addComponent(Sprite);
-    icon.sizeMode = Sprite.SizeMode.CUSTOM;
-    icon.spriteFrame = this.statusCrewIcons[slot - 1]?.spriteFrame ?? this.crewStatusIconFrames[slot - 1];
-    icon.color = CREW_STATUS_NORMAL_COLOR;
-    root.addChild(iconNode);
-
-    const textLeft = -W / 2 + PAD + ICON_SIZE + 14;
-    const textW = W - PAD * 2 - ICON_SIZE - 14;
-    this.makeLeftLabel(root, t(`crew.role.${slot}`), textLeft, H / 2 - 31, textW, 28,
-      22 * STATUS_PANEL_FONT_SCALE, STATUS_TITLE_COLOR);
-
-    const descriptionNode = new Node('Description');
-    descriptionNode.layer = this.node.layer;
-    const descriptionTransform = descriptionNode.addComponent(UITransform);
-    descriptionTransform.setContentSize(W - PAD * 2, 52);
-    descriptionTransform.setAnchorPoint(0, 1);
-    descriptionNode.setPosition(-W / 2 + PAD, -4, 0);
-    const description = descriptionNode.addComponent(Label);
-    description.fontSize = 17 * STATUS_PANEL_FONT_SCALE;
-    description.lineHeight = 23 * STATUS_PANEL_FONT_SCALE;
-    description.color = STATUS_LABEL_COLOR;
-    description.horizontalAlign = HorizontalTextAlignment.LEFT;
-    description.verticalAlign = VerticalTextAlignment.TOP;
-    description.overflow = Label.Overflow.SHRINK;
-    description.enableWrapText = true;
-    const assignments = this.mission?.sherman.stats.crewRoleAssignments;
-    const duties = Object.entries(assignments ?? {}).filter(([, owners]) => owners?.includes(slot as 1 | 2 | 3 | 4 | 5 | 6))
-      .map(([role]) => t('crew.role.' + ({ commander: 1, gunner: 2, loader: 3, driver: 4, coDriver: 5 } as Record<string, number>)[role]));
-    description.string = t(`crew.tooltip.${slot}`) + (duties.length ? '\n' + t('crew.assignedDuties', { duties: duties.join(' / ') }) : '');
-    root.addChild(descriptionNode);
-
-    const hud = this.hudParent();
-    hud.addChild(root);
-    const uiPos = event.getUILocation();
-    const hudTransform = hud.getComponent(UITransform);
-    const local = hudTransform
-      ? hudTransform.convertToNodeSpaceAR(new Vec3(uiPos.x, uiPos.y, 0))
-      : new Vec3(uiPos.x, uiPos.y, 0);
-    // Graphics 和子节点均以节点中心为局部原点；将中心向左下偏移半个尺寸，
-    // 让视觉边界的右上角与鼠标坐标严格重合。
-    root.setPosition(local.x - W / 2, local.y - H / 2, 0);
-    root.setSiblingIndex(hud.children.length - 1);
-    this.crewTooltipRoot = root;
+    const member = this.campaignCrew && assignedMember(this.campaignCrew, slot);
+    this.crewTooltipRoot = buildCrewTooltipNode({
+      slot,
+      memberName: member ? crewName(member) + ' · ' + crewRank(member) : undefined,
+      portrait: member ? sprite => showCrewPortrait(sprite, member) : undefined,
+      event,
+      hud: this.hudParent(),
+      layer: this.node.layer,
+      iconFrame: this.statusCrewIcons[slot - 1]?.spriteFrame ?? this.crewStatusIconFrames[slot - 1],
+      sherman: this.mission?.sherman,
+      fontScale: STATUS_PANEL_FONT_SCALE,
+      panelBorder: STATUS_PANEL_BORDER,
+      titleColor: STATUS_TITLE_COLOR,
+      labelColor: STATUS_LABEL_COLOR,
+      iconColor: CREW_STATUS_NORMAL_COLOR,
+      makeLeftLabel: (parent, text, x, y, w, h, fontSize, color) =>
+        this.makeLeftLabel(parent, text, x, y, w, h, fontSize, color),
+    });
     this.crewTooltipSlot = slot;
   }
 
@@ -18611,6 +15570,11 @@ export class BattleScene extends Component {
       if (s.destroyed) {
         this.statusRadio.string = '—';
         this.statusRadio.color = STATUS_VALUE_DOWN;
+      } else if (this.radioRequest && this.radioRequest.turn === this.turn) {
+        const request = this.radioRequest;
+        const index = this.mission?.allies.findIndex(u => u.id === request.recipient) ?? -1;
+        this.statusRadio.string = radioName(request.intent, getLang() === 'en') + (index >= 0 ? ' #' + (index + 1) : '');
+        this.statusRadio.color = DIE_FACE_SELECTED;
       } else if (s.radioDamaged) {
         this.statusRadio.string = t('status.val.damaged');
         this.statusRadio.color = STATUS_VALUE_DEAD;
@@ -18693,6 +15657,18 @@ export class BattleScene extends Component {
         this.missionTitleLabel.string = isGeneratedRandomMission(d.id)
           ? randomMissionDisplayName(nameStr)
           : nameStr;
+        if (this.roadPractice) this.missionTitleLabel.string = (getLang() === 'en' ? this.roadPractice.en : this.roadPractice.zh) + ' #' + this.roadPractice.seed;
+        else if (this.campaignRuntime?.normandy) this.missionTitleLabel.string = this.campaignRuntime.normandy.standard
+          ? (this.activeCampaignSegmentIndex + 1) + '/5 · ' + roadText(this.mission!.data.id, getLang() === 'en')
+          : normandyTitle(this.activeCampaignSegmentIndex, getLang() === 'en');
+        const junction = this.campaignRuntime?.junction;
+        if (junction) {
+          const en = getLang() === 'en';
+          this.missionTitleLabel.string = this.activeCampaignSegmentIndex === 0 ? (en ? '1 · Crossroads' : '1 · 岔路口')
+            : this.activeCampaignSegmentIndex === 1 ? (junction.selected === 'north'
+              ? (en ? '2 · Rescue' : '2 · 北线救援') : (en ? '2 · Transit' : '2 · 东线通行'))
+            : (en ? '3 · Rendezvous' : '3 · 集结点') + '  ' + (junction.selected === 'north' ? 'A' : 'B') + ' +' + junction.stars + '★';
+        }
       }
     }
     this.refreshPvpHud();
@@ -18738,6 +15714,18 @@ export class BattleScene extends Component {
     const pfx = t('objective.prefix', { n: line.displayIndex });
     const tpl = line.template;
     switch (tpl.key) {
+      case 'area': {
+        const en = getLang() === 'en';
+        if (awaitingDecision(tpl.status)) return (en ? 'New invitation ' : '收到邀请 ') + tpl.stars + '★ · '
+          + areaGoalText(tpl.goal, en, tpl.status, line.displayIndex - 1);
+        const prefix = tpl.stars ? (en ? 'Bonus ' : '可选 ') + tpl.stars + '★ '
+          : tpl.mode === 'any' ? (en ? 'Either · ' : '任选 · ')
+          : tpl.mode === 'then' ? (tpl.waiting ? (en ? 'Next · ' : '后续 · ') : (en ? 'Step ' : '步骤 ') + line.displayIndex + ' ')
+          : tpl.mode === 'all' ? (en ? 'Both · ' : '必做 · ') : (en ? 'Main · ' : '主目标 · ');
+        return prefix + areaGoalText(tpl.goal, en, tpl.status, line.displayIndex - 1);
+      }
+      case 'protect':
+        return (getLang() === 'en' ? 'Protect ally #' : '保护友军 #') + tpl.ally;
       case 'destroyProgress':
         return pfx + t(objectiveDestroyProgressLangKey(tpl.unitKind), {
           unit: t(`unit.name.${tpl.unitKind}`),
@@ -18797,6 +15785,11 @@ export class BattleScene extends Component {
   private refreshObjectiveHud() {
     for (let i = 0; i < this.objectiveHudLabels.length; i++) {
       const lab = this.objectiveHudLabels[i];
+      lab.node.off(Node.EventType.TOUCH_END, this.openAreaSettlement, this);
+      lab.node.off(Node.EventType.TOUCH_END, this.openAreaInvitation, this);
+      lab.node.off(Node.EventType.TOUCH_END, this.locateAreaFlag, this);
+      lab.node.off(Node.EventType.TOUCH_END, this.showRouteInfo, this);
+      if (this.hudFlags[i]) this.hudFlags[i].active = false;
       lab.node.active = false;
     }
     if (!this.mission) { this.refreshMissionHudPlate(); return; }
@@ -18811,13 +15804,70 @@ export class BattleScene extends Component {
       return;
     }
 
+    const junction = this.campaignRuntime?.junction;
+    if (junction && this.activeCampaignSegmentIndex === 0) {
+      const en = getLang() === 'en';
+      const lines = [junction.routes.length === 1 ? (en ? 'Only exit · Details ›' : '仅开放以下出口 · 点此查看 ›')
+        : (en ? 'Choose exit · Details ›' : '选择撤离路线 · 点此查看 ›'),
+        ...junction.routes.map(r => r.id === 'north' ? (en ? 'A  Rescue · up to 2★' : 'A  北侧救援 · 最高 +2★')
+          : (en ? 'B  Transit · up to 1★' : 'B  东侧常规 · 最高 +1★'))];
+      lines.forEach((line, i) => {
+        const lab = this.objectiveHudLabels[i];
+        if (!lab) return;
+        lab.string = line;
+        lab.color = i ? areaFlagColor(junction.routes[i - 1].slot) : HUD_TEXT_COLOR;
+        lab.node.active = true;
+        lab.node.on(Node.EventType.TOUCH_END, this.showRouteInfo, this);
+      });
+      this.refreshMissionHudPlate();
+      return;
+    }
     const rows = buildObjectiveHudLines(this.mission);
     for (let i = 0; i < rows.length && i < this.objectiveHudLabels.length; i++) {
       const lab = this.objectiveHudLabels[i];
       const row = rows[i];
       lab.string = this.formatObjectiveHudLine(row);
       lab.color = this.objectiveHudColor(row.state);
+      if (row.template.key === 'area' && row.state === 'active') {
+        const bonus = !!row.template.stars;
+        lab.color = areaFlagColor(+bonus);
+        if (areaFlagVisible(row.template.goal, row.template.status)) {
+          if (awaitingDecision(row.template.status) && this.outcome === 'ongoing') {
+            lab.string = (getLang() === 'en' ? '▶ Review invitation ' : '▶ 点此查看邀请 ') + row.template.stars + '★ · '
+              + (getLang() === 'en' ? 'this turn only' : '本回合有效');
+            lab.node.on(Node.EventType.TOUCH_END, this.openAreaInvitation, this);
+          } else if (areaUsesCell(row.template.goal) ||
+            visibleAreaUnits(this.mission, u => this.isUnitVisible(u)).some(entry => entry.slot === i)) {
+            lab.string += '  ›';
+            lab.node.on(Node.EventType.TOUCH_END, this.locateAreaFlag, this);
+          }
+          lab.string = '　　' + lab.string;
+          if (!this.hudFlags[i]) {
+            const flag = this.hudFlags[i] = createAreaFlag(lab.node, i, bonus, row.template.goal.kind);
+            flag.setScale(.47, .47, 1);
+            flag.setPosition(4, -23);
+          }
+          this.hudFlags[i].active = true;
+        }
+      }
       lab.node.active = true;
+    }
+    const exit = this.objectiveHudLabels[rows.length];
+    if (exit && this.outcome === 'ongoing' && canSettleArea(this.mission)) {
+      exit.string = getLang() === 'en' ? '▶ Withdraw & claim rating' : '▶ 点击撤离并结算评价';
+      exit.color = DIE_FACE_SELECTED;
+      exit.node.active = true;
+      exit.node.on(Node.EventType.TOUCH_END, this.openAreaSettlement, this);
+    }
+    if (this.campaignRuntime?.normandy) {
+      const hints = this.roadPractice ? [this.roadPractice.task[getLang() === 'en' ? 1 : 0]] : this.campaignRuntime.normandy.standard
+        ? [roadText(this.mission.data.id, getLang() === 'en', true)]
+        : normandyHints(this.activeCampaignSegmentIndex, this.mission.areaProgress, this.turn,
+        this.upgradeTrial?.mode === 'pool', getLang() === 'en');
+      hints.forEach((line, i) => {
+        const lab = this.objectiveHudLabels[rows.length + i];
+        if (lab) { lab.node.active = true; lab.string = line; lab.color = HUD_TEXT_COLOR; }
+      });
     }
     this.refreshMissionHudPlate();
   }
@@ -18865,10 +15915,159 @@ export class BattleScene extends Component {
     return this.mission?.sherman ?? target;
   }
 
+  private showRouteInfo() { this.routePanel(); }
+
+  private routePanel(selected?: CampaignRoute, proceed?: () => void) {
+    const junction = this.campaignRuntime?.junction;
+    if (!junction || junction.selected || this.activeCampaignSegmentIndex !== 0 || this.isBusy() || this.battleModalRoot
+      || this.phase !== 'player' || this.outcome !== 'ongoing' || this.leavingBattle || this.tileInspectModalRoot) return;
+    this.closeDiePopover();
+    const en = getLang() === 'en';
+    const title = selected ? (en ? 'Confirm withdrawal' : '确认撤离路线')
+      : junction.routes.length === 1 ? (en ? 'Only available exit' : '仅开放以下出口') : (en ? 'Next stage' : '下一阶段路线');
+    const { panel } = this.openBattleModal(title, 740, 416);
+    const line = (text: string, y: number, color = HUD_TEXT_COLOR, size = 19) => {
+      const label = this.makeBattleModalLabel(panel, text, 0, y, 688, 36, size, color);
+      label.enableWrapText = false;
+      label.overflow = Label.Overflow.SHRINK;
+    };
+    (selected ? [selected] : junction.routes).forEach((route, i) => {
+      const [heading, rule] = routeBrief(route.id, en);
+      line(heading, 106 - i * 86, areaFlagColor(route.slot), 23);
+      line(rule, 68 - i * 86);
+    });
+    if (selected && proceed) {
+      line(en ? 'Both paths rejoin at stage 3.' : '两条路线都会在第三阶段抵达集结点。', 10);
+      line(en ? 'Confirm to spend the dice and lock this route.' : '确认将消耗本次行动骰并锁定路线，无法改选。', -52, DIE_FACE_SELECTED);
+      this.areaChoiceButton(panel, 'CancelRoute', en ? 'Cancel' : '取消', -148, () => this.closeBattleModal());
+      this.areaChoiceButton(panel, 'ConfirmRoute', en ? 'Withdraw' : '确认撤离', 148, () => {
+        this.closeBattleModal();
+        proceed();
+      });
+    } else {
+      line(en ? 'Drive out toward a flag to confirm. Both routes rejoin in stage 3.' : '沿箭头驶出地图后确认选路，第三阶段汇合。', -76);
+      this.areaChoiceButton(panel, 'CloseRoutes', en ? 'Back to map' : '返回地图', 0, () => this.closeBattleModal());
+    }
+  }
+
+  private lockRoute(route: CampaignRoute): boolean {
+    const previous = this.campaignRuntime;
+    if (!previous || !this.mission || this.activeCampaignSegmentIndex !== 0 || this.isBusy()) return false;
+    const next = chooseRoute(previous, route);
+    if (!next) return false;
+    const objective = this.mission.data.objective;
+    this.campaignRuntime = next;
+    this.mission.data.objective = next.data.objective;
+    if (this.writeCurrentSave({ silent: true })) return true;
+    this.campaignRuntime = previous;
+    this.mission.data.objective = objective;
+    this.flashBattleSettingsHint(t('battle.save.fail'));
+    return false;
+  }
+
+  private openAreaInvitation() {
+    const mission = this.mission;
+    if (!mission || GameSession.isPvp || this.outcome !== 'ongoing' || this.phase !== 'player'
+        || this.battleModalRoot || this.isBusy() || this.leavingBattle || this.combatLogReplayOpen) return;
+    const offer = areaInvitation(mission);
+    if (!offer || offer.goal.offerTurn !== this.turn || !awaitingDecision(offer.status)) return;
+    const { goal, slot, status } = offer;
+    const en = getLang() === 'en';
+    const details = { slot, stars: goal.stars, deadline: goal.deadline };
+    this.closeDiePopover();
+    const location = areaUsesCell(goal) ? offsetToAxial(goal.at, mission.data.rowParityOffset ?? 0) : undefined;
+    this.turnReport?.observe(this.turn, 'event', undefined, location);
+    this.playtest?.add('area_invitation', this.playtestMoment(), { ...details, action: 'view' });
+    const choose = (action: 'accepted' | 'declined' | 'deferred') => {
+      if (!root || this.battleModalRoot !== root || mission !== this.mission || this.outcome !== 'ongoing') return;
+      this.closeBattleModal();
+      if (!decideAreaInvitation(mission, this.turn, action)) return;
+      this.playtest?.add('area_invitation', this.playtestMoment(), { ...details, action });
+      this.outcome = this.computeOutcome();
+      if (action !== 'deferred') this.turnReport?.observe(this.turn, 'event', undefined, location);
+      this.updateOutcomeOverlay();
+      this.updateHUD();
+      this.redraw();
+      if (this.outcome === 'ongoing') this.writeCurrentSave({ silent: true });
+    };
+    const { panel } = this.openBattleModal(en ? 'Optional assignment' : '收到可选任务', 714, 416, () => choose('deferred'));
+    const root = this.battleModalRoot;
+    const label = (text: string, y: number, size: number, color = HUD_TEXT_COLOR) => {
+      const lab = this.makeBattleModalLabel(panel, text, 0, y, 668, size + 12, size, color);
+      lab.enableWrapText = false;
+      lab.overflow = Label.Overflow.SHRINK;
+    };
+    label('+' + goal.stars + '★   ' + areaGoalText(goal, en, status, slot), 105, 24, DIE_FACE_SELECTED);
+    const condition = areaConditionHint(goal, en);
+    label(condition, 54, 18);
+    label(en ? 'Decline without penalty. Only victory awards stars.' : '拒绝不影响原任务。只有胜利才能获得评价星。', 4, 19);
+    label(en ? 'Close to view the map. Reopen at top left this turn.' : '关闭可先看地图，本回合点左上角邀请可再次查看。', -51, 17);
+    this.areaChoiceButton(panel, 'AreaDecline', en ? 'Decline' : '拒绝任务', -148, () => choose('declined'));
+    this.areaChoiceButton(panel, 'AreaAccept', en ? 'Accept' : '接受任务', 148, () => choose('accepted'));
+  }
+
+  private areaChoiceButton(panel: Node, name: string, text: string, x: number, click: () => void) {
+    const root = this.battleModalRoot, mission = this.mission;
+    const action = () => {
+      if (root && root === this.battleModalRoot && this.mission === mission && !this.isBusy()
+          && this.outcome === 'ongoing' && this.phase === 'player') click();
+    };
+    const btn = this.makeBattleRectButton(panel, x, -144, 268, 54, x < 0 ? PHASE_BTN_MOVE : PHASE_BTN_ATTACK, action);
+    btn.node.name = name;
+    this.mirrorBattleModalButtonLabel(this.makeBattleModalLabel(btn.node, text, 0, 0, 254, 50, 21, HUD_TEXT_COLOR), action);
+  }
+
+  private openAreaSettlement() {
+    const mission = this.mission;
+    if (!mission || this.outcome !== 'ongoing' || this.phase !== 'player' || GameSession.isPvp
+        || this.battleModalRoot || this.isBusy() || this.leavingBattle || this.combatLogReplayOpen
+        || !canSettleArea(mission)) return;
+    const plan = mission.data.objective.area!, progress = mission.areaProgress!;
+    const en = getLang() === 'en';
+    const earned = areaStars(plan, progress);
+    const remaining = areaStars(plan, progress, true);
+    this.closeDiePopover();
+    const resume = () => {
+      progress.continued = true;
+      this.playtest?.add('area_settlement', this.playtestMoment(), { action: 'continue', earned, remaining });
+      this.closeBattleModal();
+      this.refreshObjectiveHud();
+      this.completePhaseDiceAction();
+    };
+    const { panel } = this.openBattleModal(en ? 'Main objective complete' : '主目标已达成', 714, 416, resume);
+    const label = (text: string, y: number, size: number, color = HUD_TEXT_COLOR) => {
+      const lab = this.makeBattleModalLabel(panel, text, 0, y, 666, size + 10, size, color);
+      lab.overflow = Label.Overflow.SHRINK;
+      lab.enableWrapText = false;
+    };
+    const prior = this.campaignRuntime?.normandy?.stars.reduce((sum, n) => sum + n, 0) ?? 0;
+    label(en ? 'Withdraw for ' + (prior + earned) + '★   ·   Available +' + remaining + '★'
+      : '现在撤离可得 ' + (prior + earned) + '★　·　还可争取 ' + remaining + '★', 108, 24, DIE_FACE_SELECTED);
+    plan.optional.forEach((goal, i) => {
+      const slot = i + mainCount(plan);
+      const state = progress.goals[slot];
+      const available = !state.expired && (!goal.offerTurn || state.offer === 'accepted');
+      label((available ? '+' + goal.stars + '★   ' : '') + areaGoalText(goal, en, state, slot), 58 - 34 * i, 19);
+    });
+    label(this.campaignRuntime?.normandy
+      ? (en ? 'Defeat keeps ' + prior + '★. This stage resets to deployment, including crew and supplies.'
+        : '失败保留此前 ' + prior + '★，本战星数不计。重试回到本战出发时的人员和物资。')
+      : (en ? 'Continuing risks defeat and all stars. Withdraw on your turn.'
+        : '继续仍可能失败并失去全部评价星。己方行动时可点左上角撤离。'), -50, 18);
+    this.areaChoiceButton(panel, 'AreaContinue', en ? 'Continue' : '继续行动', -148, resume);
+    this.areaChoiceButton(panel, 'AreaWithdraw', en ? 'Withdraw now' : '立即撤离结算', 148, () => {
+      this.playtest?.add('area_settlement', this.playtestMoment(), { action: 'withdraw', earned, remaining });
+      this.closeBattleModal();
+      this.outcome = checkOutcome(mission, this.turn, false, true);
+      this.updateOutcomeOverlay();
+      this.updateHUD();
+    });
+  }
+
   private computeOutcome(): MissionOutcome {
     if (!this.mission) return 'ongoing';
     if (!GameSession.isPvp) {
-      const outcome = checkOutcome(this.mission);
+      const outcome = checkOutcome(this.mission, this.turn);
       if (this.mission.data.multiRegion) {
         const local = updateRegionalVictory(this.mission);
         if (outcome === 'defeat') return 'defeat';
@@ -19126,6 +16325,27 @@ export class BattleScene extends Component {
       return;
     }
     if (this.leavingBattle) return;
+    this.turnReport?.observe(this.turn, this.eventPhase ? 'event' : this.phase, this.turnEndEventUI?.effectKey);
+    if (this.campaignCrew && this.outcome === 'victory') completeCrewStage(this.campaignCrew, this.turn);
+    if (this.turnReport) this.refreshReportStrip();
+    if (this.playtest && this.mission?.areaProgress) {
+      const plan = this.mission.data.objective.area!;
+      const goals = areaGoals(plan);
+      this.mission.areaProgress.goals.forEach((state, slot) => {
+        this.playtest?.add('objective_result', this.playtestMoment(), {
+          slot, mode: plan.second ? plan.mode ?? 'all' : 'single', main: slot < mainCount(plan),
+          kind: goals[slot].kind, completed: state.completed ?? null, expired: !!state.expired,
+          skipped: !!state.skipped, offer: state.offer ?? null,
+        });
+      });
+      const invitation = areaInvitation(this.mission);
+      if (invitation) this.playtest.add('area_result', this.playtestMoment(), {
+        slot: invitation.slot, offer: invitation.status?.offer ?? 'not_triggered',
+        completed: invitation.status?.completed ?? null, expired: !!invitation.status?.expired,
+        awarded: this.outcome === 'victory' ? this.mission.areaProgress.awarded ?? 0 : 0,
+      });
+    }
+    this.playtest?.finish(this.outcome, this.playtestMoment());
     if (this.canAdvanceCampaignSegment()) {
       this.advanceCampaignSegment();
       return;
@@ -19154,7 +16374,9 @@ export class BattleScene extends Component {
     const completedLevel = !this.campaignRuntime && this.missionSource.type === 'resource'
       ? findLevelByMissionId(this.missionId)
       : undefined;
-    if (!GameSession.isPvp && this.outcome === 'victory') {
+    if (!GameSession.isPvp && !this.roadPractice && this.outcome === 'victory') {
+      const road = this.campaignRuntime?.normandy?.standard;
+      if (road) { roadProgress(5); roadEvent(road, 'completed'); }
       try {
         if (this.campaignRuntime) {
           const campaignId = this.campaignRuntime.campaign.id;
@@ -19172,23 +16394,88 @@ export class BattleScene extends Component {
         MenuProgress.markCompleted(completedLevel.id, completedLevel.chapterId);
       }
     }
+    const practice = this.campaignRuntime?.normandy?.standard?.challenge;
+    if (practice && this.campaignCrew?.background && this.mission && !this.practiceResult) {
+      const won = this.outcome === 'victory';
+      this.practiceResult = finishPractice(practice, this.campaignCrew.background, won, {
+        turns: this.turn, stars: won ? this.mission.areaProgress?.awarded ?? 0 : 0,
+        losses: battleCrewStatus(this.mission.sherman).filter(m => !m.alive).length,
+      });
+    }
     if (this.waitForOutcomeOverlay()) return;
     if (!this.isOutcomeBattlefieldReview()) this.setOutcomeHudHidden(true);
     if (!this.outcomePanel) {
       this.outcomePanel = new BattleOutcomePanel(this.node,
-        () => this.campaignRuntime && this.outcome === 'defeat'
-          ? this.restartCampaignSegment() : this.restartMission(),
+        () => this.campaignRuntime && !this.roadPractice && this.outcome === 'defeat'
+          ? this.reviewCampaignRetry() : this.restartMission(),
         () => this.onBackToMenu(), visibleSizeInRootSpace(UI_ROOT_SCALE),
-        viewing => this.onOutcomeBattlefieldViewChanged(viewing));
+        viewing => this.onOutcomeBattlefieldViewChanged(viewing),
+        this.campaignCrew ? () => this.openCrewFiles() : undefined,
+        this.roadPractice ? () => this.openPracticeReport()
+          : this.campaignRuntime?.normandy?.standard ? () => this.openStandardReport() : undefined,
+        !!this.roadPractice);
     }
     this.outcomePanel.refresh(cloneBattleStatistics(this.mission?.battleStatistics),
-      this.outcome === 'victory', GameSession.isPvp, !!this.campaignRuntime, this.turn,
-      battleCrewStatus(this.mission?.playerTank ?? this.mission?.sherman));
+      this.outcome === 'victory', GameSession.isPvp, !!this.campaignRuntime && !this.roadPractice, this.turn,
+      this.campaignCrew ? this.campaignCrewRows() : battleCrewStatus(this.mission?.playerTank ?? this.mission?.sherman),
+      this.campaignRuntime?.normandy && this.outcome === 'victory'
+        ? this.campaignRuntime.normandy.stars.reduce((sum, n) => sum + n, this.mission?.areaProgress?.awarded ?? 0)
+        : this.mission?.areaProgress?.awarded, this.campaignSetback());
+  }
+
+  private openPracticeReport() {
+    const result = this.practiceResult;
+    if (!result || this.battleModalRoot) return;
+    const en = getLang() === 'en', info = roadChallenges[result.challenge];
+    const title = (en ? info.en + ' · Crew records' : info.zh + ' · 车组战绩') + '  #' + info.seed;
+    const { panel } = this.openBattleModal(title, 960, 620);
+    mountPracticeReport(panel, result);
+  }
+
+  private openStandardReport() {
+    const state = this.campaignRuntime?.normandy, run = state?.standard;
+    if (!run || !state || !this.mission || this.battleModalRoot) return;
+    const en = getLang() === 'en', won = this.outcome === 'victory';
+    const current = stageResult(this.mission, this.turn, this.campaignCrew, this.turnReport?.entries ?? [],
+      this.campaignUpgradeIds[this.activeCampaignSegmentIndex], won);
+    const result = won ? (en ? 'Victory' : '胜利') : this.campaignSetback() ?? (en ? 'Ongoing' : '进行中');
+    const { panel } = this.openBattleModal(en ? 'Western Road · Campaign report' : '西线长路 · 战役报告', 1060, 624);
+    const root = this.battleModalRoot;
+    const abandon = () => {
+      if (root !== this.battleModalRoot || this.outcome !== 'defeat') return;
+      this.closeBattleModal();
+      const cancel = () => { this.closeBattleModal(); this.openStandardReport(); };
+      const box = this.openBattleModal(en ? 'Abandon this campaign?' : '放弃本次战役？', 730, 316, cancel);
+      const confirmRoot = this.battleModalRoot;
+      this.makeBattleModalLabel(box.panel, en ? 'This deletes this run and its retry checkpoint.' : '本次战役存档和重试检查点将被删除，无法继续。',
+        0, 12, 676, 44, 21, STATUS_VALUE_DEAD);
+      const confirm = () => {
+        if (!confirmRoot || this.battleModalRoot !== confirmRoot || this.leavingBattle) return;
+        if (readCampaignRun()?.runtime.normandy?.seed === state.seed) clearCompletedCampaignRun(STANDARD_ID);
+        if (readCampaignCheckpoint(STANDARD_ID)?.routeSeed === state.seed) clearCampaignCheckpoint(STANDARD_ID);
+        roadEvent(run, 'abandoned');
+        this.closeBattleModal();
+        this.onBackToMenu();
+      };
+      for (const yes of [false, true]) {
+        const click = yes ? confirm : cancel;
+        const btn = this.makeBattleRectButton(box.panel, yes ? 140 : -140, -82, 240, 48, yes ? PHASE_BTN_ATTACK : MILITARY_UI.button, click);
+        this.mirrorBattleModalButtonLabel(this.makeBattleModalLabel(btn.node,
+          yes ? (en ? 'Abandon' : '确认放弃') : (en ? 'Cancel' : '取消'), 0, 0, 220, 44, 20, HUD_TEXT_COLOR), click);
+      }
+    };
+    mountStandardReport(panel, run, state.seed, current, result, this.outcome === 'defeat' ? abandon : undefined);
   }
 
   private onBackToMenu() {
     if (this.leavingBattle) return;
+    const road = this.campaignRuntime?.normandy?.standard;
+    if (road && !road.challenge && (this.outcome === 'ongoing' || road.pending)) {
+      roadEvent(road, 'pauses');
+      if (road.pending) this.saveStandardTransition();
+    }
     this.leavingBattle = true;
+    this.playtest?.finish('exit', this.playtestMoment());
     this.cancelOutcomeOverlayDelay();
     GameSession.requestBattleMenuReturn();
     if (!GameSession.isPvp) this.writeCurrentSave({ silent: true });
@@ -19214,6 +16501,7 @@ export class BattleScene extends Component {
       this.returnToPvpSelection();
       return;
     }
+    this.playtest?.finish('retry', this.playtestMoment());
     const data = this.mission.data;
     // 中断动画与敌方阶段调度，丢弃所有过场视觉 / 阶段残留
     stopManeuverSound();
@@ -19251,30 +16539,119 @@ export class BattleScene extends Component {
     this.clearInfantryRocketTraces();
     // 隐藏胜负覆盖层与按钮（loadAndDraw 内部 updateOutcomeOverlay 也会再做一次保险）
     if (this.outcomePanel) this.outcomePanel.root.active = false;
-    this.loadAndDraw(data);
+    if (this.campaignRuntime && (this.roadPractice || this.outcome === 'victory')) {
+      this.loadSelectedCampaignFromSession();
+      return;
+    }
+    this.loadAndDraw(data, { playtestStart: 'retry' });
     this.battleLog('[BattleScene] === 重开当前任务 ===');
   }
 
-  /** Restore the campaign-only checkpoint instead of reloading the campaign's first segment. */
-  private restartCampaignSegment() {
-    if (!this.campaignRuntime || !this.mission) return;
-    const checkpoint = readCampaignCheckpoint(this.campaignRuntime.campaign.id);
-    if (!checkpoint
-      || checkpoint.campaignId !== this.campaignRuntime.campaign.id
-      || checkpoint.segmentIndex !== this.activeCampaignSegmentIndex) {
-      console.warn('[Campaign] 当前小关没有可用检查点，改为重开当前任务');
-      this.restartMission();
-      return;
+  private campaignSetback() {
+    if (this.campaignRuntime && this.mission && this.outcome === 'defeat')
+      return campaignDefeatReason(this.mission, getLang() === 'en');
+    return undefined;
+  }
+
+  /** Validate on an isolated roster. Later reinforcements must not invalidate the starting roster. */
+  private prepareDeparture() {
+    const runtime = this.campaignRuntime, mission = this.mission;
+    if (!runtime || !mission) return;
+    const primary = readCampaignCheckpoint(runtime.campaign.id);
+    for (const checkpoint of [primary, readCampaignRun()?.checkpoint]) {
+      if (!matchesDeparture(checkpoint, runtime, this.activeCampaignSegmentIndex, this.missionId, this.campaignCrew?.seed)) continue;
+      try {
+        const restored = loadMission(this.cloneMissionData(mission.data), new RNG(1), {
+          hardcore: GameSession.gameMode === 'hardcore', randomizeWeather: false, preservePlayerReload: true,
+        });
+        applyCampaignUpgradesToSherman(restored.sherman, this.campaignUpgradeIds);
+        const result = applySave(restored, this.missionId, checkpoint.save);
+        if (result.ok) return { checkpoint, restored, result, backup: checkpoint !== primary };
+      } catch (error) {
+        console.warn('[Campaign] 无法恢复出发存档', error);
+      }
     }
-    const result = applySave(this.mission, this.missionId, checkpoint.save);
-    if (!result.ok) {
-      console.warn('[Campaign] 小关检查点无效，改为重开当前任务:', result.reason);
-      this.restartMission();
-      return;
+    return undefined;
+  }
+
+  private reviewCampaignRetry() {
+    const runtime = this.campaignRuntime, mission = this.mission;
+    if (!runtime || !mission || this.battleModalRoot || this.outcome !== 'defeat') return;
+    const en = getLang() === 'en', stage = this.activeCampaignSegmentIndex + 1;
+    const departure = this.prepareDeparture();
+    const { panel } = this.openBattleModal(en ? 'Recovery plan' : '失败复盘与重试', 858, 534);
+    const root = this.battleModalRoot;
+    const line = (s: string, y: number, color = HUD_TEXT_COLOR, size = 20) => {
+      const l = this.makeBattleModalLabel(panel, s, 0, y, 786, 38, size, color);
+      l.enableWrapText = false;
+      l.overflow = Label.Overflow.SHRINK;
+    };
+    line((en ? 'Stage ' + stage : '第 ' + stage + ' 战') + '  ·  ' + this.campaignSetback(), 155, STATUS_VALUE_DEAD, 24);
+    if (departure) {
+      const save = departure.checkpoint.save;
+      const members = save.campaignCrew?.members.filter(m => m.assigned) ?? [];
+      const camp = save.campaignCrew?.camps?.find(c => c.stage === stage);
+      const prior = runtime.normandy?.stars.reduce((sum, n) => sum + n, 0);
+      const ready = members.filter(m => m.alive).length;
+      const missing = members.filter(m => !m.alive).map(m => t('crew.role.' + m.slot)).join(' / ');
+      const crew = members.length ? (en ? 'Crew ' : '在岗 ') + ready + '/' + members.length
+        + (missing ? (en ? '   Vacant ' : '   空缺 ') + missing : '') : (en ? 'Original crew' : '按出发名单恢复');
+      line((departure.backup ? (en ? 'Backup · ' : '备用检查点 · ') : '') +
+        (en ? 'Restore turn ' + save.turn + '  ·  ' : '恢复至第 ' + save.turn + ' 回合  ·  ') + crew, 101, STATUS_VALUE_OK);
+      line((prior == null ? '' : (en ? 'Banked ' : '已保留 ') + prior + '★    ') +
+        (camp ? (en ? 'Supplies ' : '物资 ') + camp.remaining + '    ' : '') +
+        (en ? 'Upgrades ' : '已选强化 ') + this.campaignUpgradeIds.length, 54, DIE_FACE_SELECTED);
+      line(en ? 'Losses and spending since deployment are undone. No new rewards or promotions.'
+        : '本战出发后的损失和消耗会撤销，本战星数、物资奖励和晋升不结算。', 3);
+      line(en ? 'No rerolls or extra recruits. Deployment choices stay fixed.'
+        : '沿用出发时的强化和整备选择，不重新抽取、不重复补员。', -42);
+      const tip = mission.areaProgress?.continued
+        ? (en ? 'Next time, withdraw when the main goal is complete.' : '下次达成主目标后可立即撤离，先保住本战评价。')
+        : runtime.normandy?.standard ? roadText(mission.data.id, en, true)
+        : runtime.normandy && stage === 2
+          ? (en ? 'Prioritize flag A by turn 6 and keep the ally safe through withdrawal.' : '先在第 6 回合结束前抵达 A 旗，保护友军至撤离。')
+          : (en ? 'Review the battlefield before retrying. Optional goals can wait.' : '可先返回报告查看战场，下一次优先完成主目标。');
+      line(tip, -109, DIE_FACE_SELECTED);
+    } else {
+      line(en ? 'No matching checkpoint or backup was found.' : '本关检查点及备用存档均不可用。', 75);
+      line(en ? 'Restarting begins at stage 1 and replaces this campaign run.' : '重开将从第一战开始，覆盖本次战役进度。', 15, STATUS_VALUE_DEAD);
+      line(en ? 'Go back to keep the existing save.' : '返回报告不会改动现有存档。', -60);
     }
+    const button = (text: string, x: number, act: () => void) => {
+      const click = () => {
+        if (!root || root !== this.battleModalRoot || this.mission !== mission || this.outcome !== 'defeat') return;
+        this.closeBattleModal();
+        act();
+      };
+      const btn = this.makeBattleRectButton(panel, x, -196, 284, 54, x < 0 ? MILITARY_UI.button : PHASE_BTN_MOVE, click);
+      this.mirrorBattleModalButtonLabel(this.makeBattleModalLabel(btn.node, text, 0, 0, 272, 50, 21, HUD_TEXT_COLOR), click);
+    };
+    button(en ? 'Back to report' : '返回报告', -158, () => {});
+    button(departure ? (en ? 'Retry stage' : '确认重试本关') : (en ? 'Restart campaign' : '确认重开战役'), 158, () => {
+      if (departure) this.restartCampaignSegment(departure);
+      else {
+        GameSession.clearResumeFlag();
+        this.loadSelectedCampaignFromSession();
+      }
+    });
+  }
+
+  private restartCampaignSegment(departure: NonNullable<ReturnType<BattleScene['prepareDeparture']>>) {
+    if (!this.campaignRuntime) return;
+    const { checkpoint, restored, result } = departure;
+    if (this.campaignRuntime.normandy?.standard) roadEvent(this.campaignRuntime.normandy.standard, 'retries');
+    this.playtest?.finish('retry', this.playtestMoment());
+    this.mission = restored;
     resetCampaignUpgradeSegmentCharges(this.mission.sherman, this.campaignUpgradeIds);
     this.retainedCampaignAttackDiePip = null;
+    if ((this.campaignRuntime.junction || this.campaignRuntime.normandy) && checkpoint.save.rngState != null) this.rng = new RNG(checkpoint.save.rngState);
+    this.resetTurnReport(checkpoint.save);
     this.restoreAppliedSave(result, true);
+    if (departure.backup) {
+      try { writeCampaignCheckpoint(checkpoint); } catch (e) { console.warn('[Campaign] 备用检查点回写失败', e); }
+    }
+    if (!this.persistCurrentSnapshot(checkpoint.save, { silent: true })) this.flashBattleSettingsHint(t('battle.save.fail'));
+    this.startPlaytest('retry');
     this.battleLog(`[Campaign] === 从第 ${this.activeCampaignSegmentIndex + 1} 小关检查点重新挑战 ===`);
   }
 
@@ -19311,7 +16688,7 @@ export class BattleScene extends Component {
     this.chooseBar = bar;
 
     const makeBtn = (name: string, text: string, x: number, color: Color,
-                     onClick: () => void): { root: Node; label: Label } => {
+                     onClick: () => void, onDisabledClick?: () => void): { root: Node; label: Label } => {
       const W = BTN_W, H = BTN_H;
       const b = new Node(name);
       b.layer = this.node.layer;
@@ -19335,7 +16712,10 @@ export class BattleScene extends Component {
       b.addChild(txtNode);
       bindButtonPressScale(b, b, () => !this.disabledPhaseButtons.has(b));
       b.on(Node.EventType.TOUCH_END, () => {
-        if (this.disabledPhaseButtons.has(b)) return;
+        if (this.disabledPhaseButtons.has(b)) {
+          onDisabledClick?.();
+          return;
+        }
         playUiClick();
         onClick();
       }, this);
@@ -19343,42 +16723,37 @@ export class BattleScene extends Component {
       return { root: b, label: tx };
     };
     const step = BTN_W + GAP;
+    const onHatchClick = () => this.onChooseHatchClick();
     const hx = makeBtn('ChooseHatch', t('btn.hatchOpen'), -step,
-      PHASE_BTN_HATCH, () => this.onChooseHatchClick());
+      PHASE_BTN_HATCH, onHatchClick, onHatchClick);
     this.chooseHatchBtn = hx.root;
     this.chooseHatchLabel = hx.label;
     const mv = makeBtn('ChooseMove', t('btn.movePhase'), 0,
-      PHASE_BTN_MOVE, () => this.enterPhase('movement'));
+      PHASE_BTN_MOVE, () => {
+        this.playtest?.add('choose_phase', this.playtestMoment(), { choice: 'movement' });
+        this.enterPhase('movement');
+      });
     this.chooseMoveBtn = mv.root;
     this.chooseMoveLabel = mv.label;
     const at = makeBtn('ChooseAttack', t('btn.attackPhase'), step,
-      PHASE_BTN_ATTACK, () => this.enterPhase('attack'));
+      PHASE_BTN_ATTACK, () => {
+        this.playtest?.add('choose_phase', this.playtestMoment(), { choice: 'attack' });
+        this.enterPhase('attack');
+      });
     this.chooseAttackBtn = at.root;
     this.chooseAttackLabel = at.label;
   }
 
-  /** 选择阶段条上的舱盖按钮：与右侧状态栏点击共享 tryToggleHatch 规则。车长阵亡时灰显且无声。 */
   private onChooseHatchClick() {
-    if (this.isBusy()) return;
-    if (!this.mission) return;
-    const s = this.mission.sherman;
-    if (s.crew && !s.crew.commander) return;
     this.tryToggleHatch();
   }
 
-  /** 刷新舱盖按钮文案与底色（选择阶段、车长存活状态、当前舱盖开闭）。 */
   private refreshChooseHatchButton() {
     if (!this.chooseHatchBtn || !this.chooseHatchLabel || !this.mission) return;
     const s = this.mission.sherman;
-    const commanderDead = !!(s.crew && !s.crew.commander);
-    if (commanderDead) {
-      this.chooseHatchLabel.string = this.fitTextForLabel(this.chooseHatchLabel, t('btn.hatchCommanderKia'), PHASE_CHOOSE_BTN_W);
-      this.setPhaseBtnEnabled(this.chooseHatchBtn, false, PHASE_BTN_HATCH);
-    } else {
-      const hatchText = s.hatchOpen ? t('btn.hatchClose') : t('btn.hatchOpen');
-      this.chooseHatchLabel.string = this.fitTextForLabel(this.chooseHatchLabel, hatchText, PHASE_CHOOSE_BTN_W);
-      this.setPhaseBtnEnabled(this.chooseHatchBtn, !this.hatchChangedThisTurn, PHASE_BTN_HATCH);
-    }
+    const key = s.hatchOpen ? 'btn.hatchClose' : 'btn.hatchOpen';
+    this.chooseHatchLabel.string = this.fitTextForLabel(this.chooseHatchLabel, t(key), PHASE_CHOOSE_BTN_W);
+    this.setPhaseBtnEnabled(this.chooseHatchBtn, this.canToggleHatch() === null, PHASE_BTN_HATCH);
   }
 
   /** 底部骰子托盘：槽位按 phaseDice.length 动态补足。 */
@@ -19456,6 +16831,13 @@ export class BattleScene extends Component {
   private refreshPhaseUI() {
     const pvpReady = !GameSession.isPvp || this.pvpBattleStarted;
     const inBattle = pvpReady && this.phase === 'player' && this.outcome === 'ongoing';
+    if (this.reserveButton) {
+      this.reserveButton.active = inBattle && this.playerStep === 'attack' && !this.playerDiceRollAnim
+        && !this.playerDiceSortAnim && this.campaignUpgradeActive('chosen_reserve') && this.phaseDice.some(canReserveDie);
+      if (this.reserveButtonLabel) this.reserveButtonLabel.string = t('reserve.open');
+      const p = this.reserveButton.position;
+      this.campaignDebugSkipBtn?.setPosition(p.x, p.y + (this.reserveButton.active ? 50 : 0), 0);
+    }
     this.refreshCampaignDebugSkipButton();
     /** 即将自动进杂项：本帧不应亮选择条，否则会闪一帧移动/攻击按钮再消失 */
     const pendingMiscAuto = inBattle && this.playerStep === 'choose'
@@ -19588,7 +16970,7 @@ export class BattleScene extends Component {
 
   private placeEnemyDiceTrayRoot(tray: Node) {
     const { height } = visibleSizeInRootSpace(UI_ROOT_SCALE);
-    tray.setPosition(0, -height * 0.5 + 20 + BOTTOM_CONTROL_SAFE_INSET, 0);
+    tray.setPosition(0, battleHudOperationY(height), 0);
   }
 
   private beginPlayerDiceSortAnim(): boolean {
@@ -19647,7 +17029,7 @@ export class BattleScene extends Component {
     g.clear();
     vis.pips.clear();
     const roll = this.playerDiceRollAnim;
-    if (roll) {
+    if (roll && !slot.carried) {
       this.drawRollingDie(g, Math.min(W, H), roll.finalPips[index] ?? slot.pip,
         roll.t / roll.dur, index, this.playerDieFillColor(slot.type), DIE_FACE_BORDER, DIE_FACE_TEXT);
     } else {
@@ -19664,9 +17046,19 @@ export class BattleScene extends Component {
     vis.faceLabel.color = slot.used ? DIE_FACE_TEXT_USED : DIE_FACE_TEXT;
 
     const hint = this.dieActionHint(slot.pip, slot.type);
-    const hintText = this.playerDiceRollAnim ? '' : slot.used ? t('dice.slot.used') : hint.text;
+    const adjacent = !roll && !this.playerDiceSortAnim && slot.type === 'movement'
+      && this.adjacentPartners(index).length > 0 && !this.driveActionUnavailable(1, 'driver');
+    const refund = !roll && !this.playerDiceSortAnim && this.pairedRefundUsedTurn !== this.turn
+      && this.campaignUpgradeActive('paired_refund') && this.findDoublesPartner(index) >= 0
+      && this.playerDieActionItems(index).some(item => item.nativePair && !item.unavailableReason);
+    const hintText = roll ? '' : slot.used ? t('dice.slot.used')
+      : slot.returned ? t('die.hint.returned', { action: hint.text })
+      : slot.carried ? t('die.hint.carried', { action: hint.text })
+      : refund ? t('die.hint.refund', { action: hint.text })
+      : adjacent ? t('die.hint.adjacent', { action: hint.text }) : hint.text;
     vis.hintLabel.string = this.fitTextForLabel(vis.hintLabel, hintText, BattleScene.DICE_TRAY_SLOT + 12);
-    vis.hintLabel.color = slot.used ? DIE_HINT_GREY : DIE_HINT_ACTIVE;
+    vis.hintLabel.color = slot.used ? DIE_HINT_GREY : slot.returned ? new Color(137, 235, 174)
+      : slot.carried || adjacent || refund ? DIE_FACE_SELECTED : DIE_HINT_ACTIVE;
   }
 
   private advancePlayerDiceRollAnim(dt: number) {
@@ -19732,115 +17124,16 @@ export class BattleScene extends Component {
     g: Graphics, projection: RoundedDiceProjection, fill: Color, border: Color,
     lineWidth: number, shadow: boolean,
   ) {
-    const path = (points: DicePoint[], dx = 0, dy = 0) => {
-      g.moveTo(points[0].x + dx, points[0].y + dy);
-      for (let i = 1; i < points.length; i++) g.lineTo(points[i].x + dx, points[i].y + dy);
-      g.close();
-    };
-    if (shadow) {
-      g.fillColor = new Color(0, 0, 0, 35);
-      path(projection.outline, 1.5, -4);
-      g.fill();
-      g.fillColor = new Color(0, 0, 0, 65);
-      path(projection.outline, .5, -2);
-      g.fill();
-    }
-    // A solid silhouette under the mesh avoids hairline seams between patches.
-    g.fillColor = fill;
-    path(projection.outline);
-    g.fill();
-    for (const patch of projection.surface) {
-      g.fillColor = new Color(
-        Math.min(255, Math.round(fill.r * patch.shade)),
-        Math.min(255, Math.round(fill.g * patch.shade)),
-        Math.min(255, Math.round(fill.b * patch.shade)), fill.a);
-      path(patch.corners);
-      g.fill();
-    }
-    // Face-local coordinates keep the inset rim and chipped paint attached
-    // to the same physical faces throughout a roll.
-    for (const face of projection.faces) {
-      const [a, b, , d] = face.corners;
-      const at = (x: number, y: number): DicePoint => ({
-        x: a.x + (b.x - a.x) * (x + 1) / 2 + (d.x - a.x) * (y + 1) / 2,
-        y: a.y + (b.y - a.y) * (x + 1) / 2 + (d.y - a.y) * (y + 1) / 2,
-      });
-      const size = Math.hypot(b.x - a.x, b.y - a.y);
-      const alpha = shadow ? 1 : .35;
-      const rim: Array<[number, number]> = [
-        [-.65, -.78], [.65, -.78], [.78, -.65], [.78, .65],
-        [.65, .78], [-.65, .78], [-.78, .65], [-.78, -.65],
-      ];
-      // A recessed, clipped-corner face reads as painted equipment at 58 px.
-      g.fillColor = new Color(12, 18, 12, Math.round(38 * alpha));
-      path(rim.map(([x, y]) => at(x, y)));
-      g.fill();
-      g.strokeColor = new Color(202, 194, 151, Math.round(78 * alpha * face.depth));
-      g.lineWidth = Math.max(.55, size * .012);
-      path(rim.map(([x, y]) => at(x, y)));
-      g.stroke();
-      // Sparse edge chips: fixed marks rather than noisy per-frame randomness.
-      g.strokeColor = new Color(209, 201, 164, Math.round(135 * alpha * face.shade));
-      g.lineWidth = Math.max(.65, size * .016);
-      for (const [x1, y1, x2, y2] of [
-        [-.61, .87, -.38, .87], [-.86, .52, -.86, .37],
-        [.49, -.86, .62, -.86], [.84, -.48, .84, -.59],
-      ]) {
-        const from = at(x1, y1), to = at(x2, y2);
-        g.moveTo(from.x, from.y);
-        g.lineTo(to.x, to.y);
-        g.stroke();
-      }
-      // A small brass index is deliberately kept clear of the pip pattern.
-      g.fillColor = new Color(184, 159, 95, Math.round(210 * alpha * face.shade));
-      path([at(-.12, -.72), at(.12, -.72), at(.12, -.68), at(-.12, -.68)]);
-      g.fill();
-    }
-    g.strokeColor = border;
-    g.lineWidth = lineWidth > 2 ? 2.5 : 1.25;
-    path(projection.outline);
-    g.stroke();
+    drawRoundedDieBodyVector(g, projection, fill, border, lineWidth, shadow);
   }
 
   /** Ivory inlays sit in dark drilled wells, with a small worn metal lip. */
   private drawInsetDiePip(g: Graphics, points: DicePoint[], color: Color) {
-    const center = points.reduce((p, q) => ({ x: p.x + q.x / points.length, y: p.y + q.y / points.length }), { x: 0, y: 0 });
-    const radius = Math.max(...points.map(p => Math.hypot(p.x - center.x, p.y - center.y)));
-    const shape = (scale: number, dy: number) => {
-      points.forEach((p, i) => {
-        const x = center.x + (p.x - center.x) * scale;
-        const y = center.y + (p.y - center.y) * scale + dy;
-        if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
-      });
-      g.close();
-      g.fill();
-    };
-    g.fillColor = new Color(12, 18, 14, color.a);
-    shape(1.24, radius * .10);
-    g.fillColor = new Color(190, 179, 141, Math.round(color.a * .48));
-    shape(1.10, -radius * .12);
-    g.fillColor = color;
-    shape(.91, 0);
+    drawInsetDiePipVector(g, points, color);
   }
 
   private drawDiePips(g: Graphics, pip: number, size: number, color: Color) {
-    const p = Math.max(1, Math.min(6, Math.floor(pip)));
-    const d = size * 0.24;
-    const r = size * 0.069;
-    const spots: Record<number, Array<[number, number]>> = {
-      1: [[0, 0]],
-      2: [[-d, d], [d, -d]],
-      3: [[-d, d], [0, 0], [d, -d]],
-      4: [[-d, d], [d, d], [-d, -d], [d, -d]],
-      5: [[-d, d], [d, d], [0, 0], [-d, -d], [d, -d]],
-      6: [[-d, d], [d, d], [-d, 0], [d, 0], [-d, -d], [d, -d]],
-    };
-    for (const [x, y] of spots[p]) {
-      this.drawInsetDiePip(g, Array.from({ length: 16 }, (_, i) => {
-        const angle = i * Math.PI / 8;
-        return { x: x + Math.cos(angle) * r, y: y + Math.sin(angle) * r };
-      }), color);
-    }
+    drawDiePipsVector(g, pip, size, color);
   }
 
   /** 给定点数，返回当前阶段该骰面对应的动作名 + 配色，用于骰子下方小字提示。 */
@@ -19908,7 +17201,7 @@ export class BattleScene extends Component {
     // 会误报"本回合已锁定"，让玩家困惑到底是哪种原因。
     if (s.crew && !s.crew.commander) return 'floater.hatchCommanderDead';
     if (this.phase !== 'player' || this.outcome !== 'ongoing') return 'floater.hatchLocked';
-    if (this.hatchChangedThisTurn) return 'floater.hatchLocked';
+    if (this.hatchChangedThisTurn) return 'floater.hatchAlreadyChanged';
     if (this.playerStep !== 'choose' || this.movementDone || this.attackDone) {
       return 'floater.hatchLocked';
     }
@@ -19921,9 +17214,9 @@ export class BattleScene extends Component {
     if (!this.mission) return;
     const s = this.mission.sherman;
     const reason = this.canToggleHatch();
+    this.playtest?.add('hatch', this.playtestMoment(), { open: !s.hatchOpen, blockedBy: reason });
     if (reason) {
-      this.spawnFloater(s.pos.q, s.pos.r, t(reason),
-        new Color(255, 120, 120, 255), { size: 22, dur: 1.2, rise: 28 });
+      this.showDieActionUnavailable(t(reason), this.chooseHatchBtn ?? undefined);
       return;
     }
     const openingHatch = !s.hatchOpen;
@@ -19989,6 +17282,8 @@ export class BattleScene extends Component {
       subPhase,
       terrain,
       occupiedTerrains: unitOccupiedHexes(sherman).slice(1).map(pos => effectiveDiceTerrain(map.get(pos))),
+      crewBonusForTerrain: this.campaignCrew ? (t: TerrainType, phase: 'attack' | 'movement' | 'misc') =>
+        crewPoolBonus(this.campaignCrew!, sherman, this.turn, t, phase) : undefined,
       externalBonusForTerrain: (currentTerrain: TerrainType) => this.campaignUpgradesEnabled() ? campaignUpgradeDiceBonus(this.campaignUpgradeIds, currentTerrain, subPhase) : 0,
       hatchOpen: hatchOpenRaw,
       crew,
@@ -20002,30 +17297,108 @@ export class BattleScene extends Component {
     };
     const combined = GameSession.gameMode === 'hardcore' && which === 'attack';
     const attackCount = actionDicePool(poolOptions);
-    const moveCount = combined ? actionDicePool({
+    const movementOptions = {
       ...poolOptions,
-      subPhase: 'movement',
+      subPhase: 'movement' as const,
       externalBonusForTerrain: (currentTerrain: TerrainType) => this.campaignUpgradesEnabled()
         ? campaignUpgradeDiceBonus(this.campaignUpgradeIds, currentTerrain, 'movement') : 0,
       externalBonus: this.campaignUpgradesEnabled()
         ? campaignUpgradeDiceBonus(this.campaignUpgradeIds, terrain, 'movement') : 0,
-    }) : 0;
+    };
+    const moveCount = combined ? actionDicePool(movementOptions) : 0;
+    if (this.campaignRuntime?.normandy?.standard) {
+      for (const options of combined ? [poolOptions, movementOptions] : [poolOptions]) {
+        const base = actionDicePool({ ...options, externalBonus: 0, externalBonusForTerrain: undefined });
+        const gained = (options === movementOptions ? moveCount : attackCount) - base;
+        if (gained > 0) this.turnReport?.upgrade(this.turn, 'bonusDice', gained, 'battleLog.phase.' + options.subPhase);
+      }
+    }
+    if (this.campaignCrew) {
+      const options = combined ? movementOptions : poolOptions;
+      const extra = (combined ? moveCount : attackCount) - actionDicePool({ ...options, crewBonusForTerrain: undefined });
+      if (extra > 0) {
+        const en = getLang() === 'en';
+        const phase = which === 'misc' ? (en ? 'Misc' : '杂项骰') : (en ? 'Move' : '移动骰');
+        const camp = which === 'misc' && campBonusActive(this.campaignCrew, sherman, this.turn);
+        const message = (camp ? (en ? 'Crew & camp · ' : '车组与整备 · ') : (en ? 'Crew · ' : '岗位专精 · ')) + phase + ' +' + extra;
+        this.battleLog(message);
+        this.spawnFloater(sherman.pos.q, sherman.pos.r, message, DIE_FACE_SELECTED, { size: 19, dur: 1.4, rise: 30 });
+      }
+    }
     const count = attackCount + moveCount;
     const rolledPips = rollActionDice(this.rng, count);
-    const retainedAttackPip = subPhase === 'attack'
+    const trackReserve = combined && this.campaignUpgradeActive('chosen_reserve');
+    const incoming = trackReserve ? this.chosenReserve : undefined;
+    const retainedAttackPip = subPhase === 'attack' && !trackReserve
       && this.campaignUpgradeActive('ammo_handling_optimization')
       && campaignUpgradeDefinition('ammo_handling_optimization').carryLowestUnusedAttackDie
       ? this.retainedCampaignAttackDiePip
       : null;
-    const pips = retainedAttackPip == null ? rolledPips : [...rolledPips, retainedAttackPip];
-    if (subPhase === 'attack') this.retainedCampaignAttackDiePip = null;
+    const carriedPip = incoming?.pip ?? retainedAttackPip;
+    const pips = carriedPip == null ? rolledPips : [...rolledPips, carriedPip];
+    if (retainedAttackPip != null) this.turnReport?.upgrade(this.turn, 'use', retainedAttackPip);
     this.pendingAutoEndStep = null;
+    const trackRefund = this.campaignUpgradeActive('paired_refund');
     this.phaseDice = pips.map((_, i) => ({
       pip: pips[i], used: false,
-      type: combined ? (i < attackCount || i >= rolledPips.length ? 'attack' : 'movement') : undefined,
+      type: combined ? (i >= rolledPips.length ? incoming?.type ?? 'attack'
+        : i < attackCount ? 'attack' : 'movement') : undefined,
+      ...(trackRefund || trackReserve ? {
+        rollId: i >= rolledPips.length ? incoming?.rollId ?? this.retainedAttackRollId ?? 'carry-' + this.turn
+          : [this.activeCampaignSegmentIndex, this.turn, which, i].join('-'),
+        carried: i >= rolledPips.length,
+      } : {}),
     }));
+    if (subPhase === 'attack') {
+      this.retainedCampaignAttackDiePip = null;
+      this.retainedAttackRollId = undefined;
+      this.chosenReserve = undefined;
+    }
     this.clearGunSelection();
     this.playerStep = which;
+    this.playtest?.add('phase_roll', this.playtestMoment(), {
+      carriedPip, ...(incoming ? { carriedType: incoming.type, carriedId: incoming.rollId } : {}),
+      attack: pips.filter((_, index) => this.phaseDice[index].type === 'attack'),
+      movement: pips.filter((_, index) => this.phaseDice[index].type === 'movement'),
+      other: pips.filter((_, index) => this.phaseDice[index].type === undefined),
+    });
+    if (incoming) {
+      const nameKey = 'battleLog.phase.' + incoming.type;
+      this.turnReport?.upgrade(this.turn, 'reserveIn', incoming.pip, nameKey);
+      this.refreshReportStrip();
+      this.battleLogI18n('report.reserveIn', { n: incoming.pip, name: t(nameKey) });
+      this.playtest?.upgrade(this.playtestMoment(), 'chosen_reserve', 'reserveSpent', 1, 0, incoming.type + ' ' + incoming.pip);
+    }
+    if (this.playtest && this.campaignUpgradeIds?.length) {
+      const at = this.playtestMoment();
+      const ids = this.campaignUpgradeIds;
+      // Snapshot the extra action only. Other choices on the same die may be enabled independently.
+      const enabled = (id: CampaignUpgradeId, pip: number) => {
+        if (id === 'improved_transmission') return !this.driveActionUnavailable(classifyMoveDie(pip) === 'drive' ? -1 : 1);
+        if (id === 'smoke_launcher') return !this.smokeActionUnavailable();
+        if (id === 'automatic_extinguisher') return (sherman.fireLevel ?? 0) > 0;
+        const shells: ShellType[] = ['ap', 'he', 'smoke'];
+        if (ids.includes('hvap')) shells.push('hvap');
+        return shells.some(shell => !this.reloadActionUnavailable(undefined, shell));
+      };
+      observeUpgradePool(this.playtest, at, ids, poolOptions,
+        pips.filter((_, i) => this.phaseDice[i].type !== 'movement'), retainedAttackPip != null || incoming?.type === 'attack', enabled);
+      if (combined) observeUpgradePool(this.playtest, at, ids, movementOptions,
+        pips.filter((_, i) => this.phaseDice[i].type === 'movement'), incoming?.type === 'movement', enabled);
+      if (combined && ids.includes('adjacent_move') && this.phaseDice.some((_, i) => this.adjacentPartners(i).length)) {
+        // One opportunity per mixed phase, even if multiple adjacent pairs share dice.
+        this.playtest.upgrade(at, 'adjacent_move', 'adjacent', 1, 0, '', false,
+          Number(!this.driveActionUnavailable(1, 'driver')));
+      }
+      if (trackRefund && this.pairedRefundUsedTurn !== this.turn) {
+        const pairs = this.phaseDice.map((_, i) => i).filter(i => this.findDoublesPartner(i) >= 0);
+        if (pairs.length) this.playtest.upgrade(at, 'paired_refund', 'pairRefund', 1, 0, which, false,
+          Number(pairs.some(i => this.playerDieActionItems(i).some(item => item.nativePair && !item.unavailableReason))));
+      }
+      if (which === 'attack' && ids.includes('commander_cupola')) {
+        observeUpgradeVision(this.playtest, at, ids, sherman, map, this.currentWeather(), this.mission.smokeHexes);
+      }
+    }
     this.closeDiePopover();
 
     const phaseKey = combined ? 'battleLog.phase.attackMovement' : which === 'movement' ? 'battleLog.phase.movement'
@@ -20039,7 +17412,7 @@ export class BattleScene extends Component {
         key: 'battleLog.diceRoll',
         params: {
           phaseKey,
-          dice: pips.join(', '),
+          dice: rolledPips.join(', '),
           count,
           terrainKey: `terrain.${terrain}`,
           hatchKey: hatchForLog ? 'status.val.hatchOpen' : 'status.val.hatchClosed',
@@ -20058,16 +17431,61 @@ export class BattleScene extends Component {
    * 若结束的是杂项阶段 → 进入着火检定，再依次进入友方（若有）与敌方阶段。
    * 若结束的是移动或攻击：另一翼未完成则下一帧自动进入该翼；两翼均完成则由 refreshPhaseUI 自动进杂项。
    */
-  private endCurrentSubPhase() {
+  private endCurrentSubPhase(reason: 'player_ended' | 'dice_exhausted' | 'no_usable_rider_action' = 'player_ended', selected?: DieSlot) {
     const was = this.playerStep;
     const wasMisc = was === 'misc';
-    if (wasMisc && this.mission) dismountTankRiders(this.mission.sherman, this.allUnits());
-    if (was === 'attack'
+    const manual = was === 'attack' && this.campaignUpgradeActive('chosen_reserve');
+    if (selected && (!manual || reason !== 'player_ended' || this.phase !== 'player' || this.outcome !== 'ongoing'
+      || this.isBusy() || this.chosenReserve || !this.phaseDice.includes(selected) || !canReserveDie(selected))) return;
+    if (manual) {
+      const brought = this.phaseDice.find(die => die.carried);
+      if (brought) this.battleLogI18n(brought.used ? 'report.reserveSpent' : 'battleLog.reserveExpired',
+        { name: t('battleLog.phase.' + brought.type), n: brought.pip });
+      const reserved = selected && canReserveDie(selected)
+        ? { type: selected.type, pip: selected.pip, rollId: selected.rollId } : undefined;
+      this.chosenReserve = reserved;
+      this.retainedCampaignAttackDiePip = null;
+      this.retainedAttackRollId = undefined;
+      if (this.phaseDice.some(canReserveDie)) this.playtest?.upgrade(this.playtestMoment(), 'chosen_reserve',
+        'reserveChosen', 1, Number(!!reserved), reserved ? reserved.type + ' ' + reserved.pip : '');
+      if (reserved) {
+        const nameKey = 'battleLog.phase.' + reserved.type;
+        this.turnReport?.upgrade(this.turn, 'reserveChosen', reserved.pip, nameKey);
+        this.battleLogI18n('report.reserveChosen', { name: t(nameKey), n: reserved.pip });
+        this.refreshReportStrip();
+      }
+    } else if (was === 'attack'
       && this.campaignUpgradeActive('ammo_handling_optimization')
       && campaignUpgradeDefinition('ammo_handling_optimization').carryLowestUnusedAttackDie) {
-      const unused = this.phaseDice.filter(slot => !slot.used && slot.type !== 'movement').map(slot => slot.pip);
-      this.retainedCampaignAttackDiePip = unused.length > 0 ? Math.min(...unused) : null;
+      const unused = this.phaseDice.filter(slot => !slot.used && !slot.returned && slot.type !== 'movement');
+      const retained = unused.reduce<DieSlot | undefined>((best, slot) =>
+        !best || slot.pip < best.pip ? slot : best, undefined);
+      this.retainedCampaignAttackDiePip = retained?.pip ?? null;
+      this.retainedAttackRollId = retained?.rollId;
+      if (unused.length) this.playtest?.upgrade(this.playtestMoment(), 'ammo_handling_optimization',
+        'carry', 1, 0, String(this.retainedCampaignAttackDiePip));
+      if (this.retainedCampaignAttackDiePip != null) this.turnReport?.upgrade(this.turn, 'carry', this.retainedCampaignAttackDiePip);
     }
+    // Inspect the same enabled choices as the die menu, before any end-of-phase changes.
+    this.playtest?.endPhase(this.playtestMoment(), reason, this.phaseDice,
+      was === 'attack' ? this.chosenReserve ?? this.retainedCampaignAttackDiePip ?? null : null,
+      index => this.playerDieActionItems(index).filter(item => !item.unavailableReason).map(item => item.text));
+    if (was === 'attack' && this.adjacentMoveUsedTurn === this.turn && this.campaignUpgradeIds?.includes('adjacent_move')) {
+      const n = this.turnReport?.entries.filter(e => e.type === 'upgrade' && e.effect === 'adjacentMove').length ?? 1;
+      this.battleLogI18n('battleLog.adjacentSummary', { n });
+      this.refreshReportStrip();
+    }
+    const returned = this.phaseDice.find(die => die.returned);
+    if (returned) {
+      this.battleLogI18n(returned.used ? 'battleLog.refundSpent' : 'battleLog.refundExpired', { n: returned.pip });
+      this.refreshReportStrip();
+    }
+    if (wasMisc && this.playtest && this.mission?.sherman.campaignHiddenLongRangeUntargetable) {
+      const { sherman, enemies, map, smokeHexes } = this.mission;
+      observeUpgradeConcealment(this.playtest, this.playtestMoment(), sherman, enemies, map, this.currentWeather(), smokeHexes);
+    }
+    if (wasMisc && this.mission) dismountTankRiders(this.mission.sherman, this.allUnits());
+    this.turnReport?.observe(this.turn, 'player');
     if (was === 'attack' && GameSession.gameMode === 'hardcore') this.movementDone = true;
     if (was === 'movement') this.movementDone = true;
     else if (was === 'attack') this.attackDone = true;
@@ -20157,7 +17575,7 @@ export class BattleScene extends Component {
         ? 'battleLog.phase.attackMovement' : this.playerStep === 'movement' ? 'battleLog.phase.movement'
         : this.playerStep === 'attack' ? 'battleLog.phase.attack' : 'battleLog.phase.misc';
       this.battleLogI18n('battleLog.diceAutoEnd', { phaseKey });
-      this.endCurrentSubPhase();
+      this.endCurrentSubPhase('dice_exhausted');
     }
   }
 
@@ -20169,10 +17587,46 @@ export class BattleScene extends Component {
     if (this.playerStep !== 'movement'
       && this.playerStep !== 'attack'
       && this.playerStep !== 'misc') return;
+    // Resolve only committed payments. The first index is the chosen die, even after sorting.
+    if (indices.some(i => !this.phaseDice[i] || this.phaseDice[i].used
+      || (indices.length > 1 && this.phaseDice[i].returned))) return;
+    const first = this.phaseDice[indices[0]];
+    const partner = this.phaseDice[indices[1]];
+    const refund = indices.length === 2 && this.pairedRefundUsedTurn !== this.turn && this.campaignUpgradeIds?.includes('paired_refund')
+      && this.campaignUpgradeActive('paired_refund') && this.findDoublesPartner(indices[0]) === indices[1];
+    const reused = indices.length === 1 && first?.returned && !first.used;
     for (const index of indices) {
       const die = this.phaseDice[index];
       if (die) die.used = true;
     }
+    this.playtest?.add('dice_spent', this.playtestMoment(), {
+      indices: [...indices], ...(first?.rollId ? { rollIds: indices.map(i => this.phaseDice[i].rollId).join(',') } : {}),
+    });
+    if (refund) {
+      // Return the existing partner before testing exhaustion. Never create a new roll.
+      this.pairedRefundUsedTurn = this.turn;
+      partner.returned = true;
+      partner.used = false;
+      const column = this.dieStep(indices[1]);
+      this.turnReport?.upgrade(this.turn, 'pairedRefund', partner.pip, 'battleLog.phase.' + column);
+      this.battleLogI18n('battleLog.pairedRefund', { n: partner.pip });
+      this.playtest?.add('die_returned', this.playtestMoment(), {
+        index: indices[1], rollId: partner.rollId ?? '', column, pip: partner.pip, carried: !!partner.carried,
+      });
+      this.playtest?.upgrade(this.playtestMoment(), 'paired_refund', 'pairRefund', 0, 1, column + ' ' + partner.pip);
+      this.playtest?.upgrade(this.playtestMoment(), 'paired_refund', 'refundSpent', 1, 0);
+    } else if (reused) {
+      const column = this.dieStep(indices[0]);
+      this.turnReport?.upgrade(this.turn, 'refundSpent', first.pip, 'battleLog.phase.' + column);
+      this.playtest?.upgrade(this.playtestMoment(), 'paired_refund', 'refundSpent', 0, 1, column + ' ' + first.pip);
+    }
+    const carried = indices.map(i => this.phaseDice[i]).find(d => d.carried);
+    if (carried && this.campaignUpgradeActive('chosen_reserve')) {
+      this.turnReport?.upgrade(this.turn, 'reserveSpent', carried.pip, 'battleLog.phase.' + carried.type);
+      this.refreshReportStrip();
+      this.playtest?.upgrade(this.playtestMoment(), 'chosen_reserve', 'reserveSpent', 0, 1, carried.type + ' ' + carried.pip);
+    }
+    this.turnReport?.observe(this.turn, 'player');
     const selectedWeaponDieConsumed = indices.includes(this.selectedGunDieIdx)
       || indices.includes(this.selectedGunDoublesIdx)
       || indices.includes(this.selectedMGDieIdx);
@@ -20188,13 +17642,17 @@ export class BattleScene extends Component {
 
   /** 当前骰子动作已经完整结束；若该动作耗尽了未使用骰子，则立即推进阶段。 */
   private completePhaseDiceAction() {
+    if (this.mission?.areaProgress && !this.mission.areaProgress.continued && canSettleArea(this.mission)) {
+      this.openAreaSettlement();
+      if (this.battleModalRoot) return;
+    }
     if (this.mission && this.phase === 'player' && this.playerStep === 'misc' && this.outcome === 'ongoing'
       && !this.anim && !this.turretAimAnim
       && tankRiders(this.mission.sherman, this.allUnits()).length > 0
       && !this.phaseDice.some((die, idx) => !die.used && this.playerDieActionItems(idx).some(item => !item.unavailableReason))) {
       // Movement and attack dice are only part of the player's turn. Finish
       // the final misc phase before attempting the turn-end dismount.
-      this.endCurrentSubPhase();
+      this.endCurrentSubPhase('no_usable_rider_action');
       return;
     }
     const pendingStep = this.pendingAutoEndStep;
@@ -20221,8 +17679,8 @@ export class BattleScene extends Component {
 
   private crewActionUnavailable(slot: 'commander' | 'loader' | 'gunner' | 'driver' | 'coDriver'): string | null {
     if (!this.mission) return t('attack.reason.unknown');
-    const crew = this.mission.sherman.crew;
-    if (crewRoleAlive(this.mission.sherman, slot)) return null;
+    const tank = this.mission.sherman;
+    if (crewRoleAlive(tank, slot)) return null;
     const roleKey = {
       commander: 'crew.role.1',
       loader: 'crew.role.3',
@@ -20230,7 +17688,8 @@ export class BattleScene extends Component {
       driver: 'crew.role.4',
       coDriver: 'crew.role.5',
     }[slot];
-    return t('floater.roleUnavailable', { role: t(roleKey) });
+    return t(crewRoleAlive({ ...tank, crew: undefined }, slot) ? 'floater.roleUnavailable' : 'floater.roleUnassigned',
+      { role: t(roleKey) });
   }
 
   private turnActionUnavailable(crewSlot?: 'driver' | 'coDriver'): string | null {
@@ -20241,26 +17700,44 @@ export class BattleScene extends Component {
   }
 
   private driveActionUnavailable(dirSign: 1 | -1, crewSlot?: 'driver'): string | null {
-    if (!this.mission) return t('attack.reason.unknown');
     const crewReason = crewSlot ? this.crewActionUnavailable(crewSlot) : null;
     if (crewReason) return crewReason;
+    const plan = this.playerDrivePlan(dirSign, this.playerStep === 'misc' && dirSign === 1);
+    return 'previewReason' in plan && plan.previewReason ? t(plan.previewReason) : null;
+  }
+
+  /** Execution sees all blockers; the menu only names information the player can see. */
+  private playerDrivePlan(dirSign: 1 | -1, ignoreBreakwater: boolean):
+    { to: Axial; evacExit: boolean; route?: CampaignRoute } | { reason: string; previewReason: string | null } {
+    if (!this.mission) return { reason: 'attack.reason.unknown', previewReason: 'attack.reason.unknown' };
     const { map, sherman } = this.mission;
-    if (sherman.paralyzed) return t('floater.paralyzedBlocked');
-    if (sherman.facing === null) return t('floater.noFacing');
-    const driveDir = dirSign === 1 ? sherman.facing : rotateDirection(sherman.facing, 3);
-    const to = neighbor(sherman.pos, driveDir as Direction);
-    if (!GameSession.isPvp && isPlayerTankEvacDrive(this.mission, sherman.pos, sherman.facing as Direction, dirSign, to, {
-      canExitTo: (target) => this.isCampaignNextSegmentEntry(target),
-    })) return null;
-    const canCrossBreakwater = this.playerStep === 'misc' && dirSign === 1;
-    if (!map.get(to) || !this.canMoveToBattleTile(to) || !map.canUnitCrossEdge(sherman.pos, to, sherman, {
-      ignoreBreakwater: canCrossBreakwater,
-      faction: sherman.faction,
-    })) {
-      return t('floater.blockedTerrain');
+    if (sherman.paralyzed) return { reason: 'floater.paralyzedBlocked', previewReason: 'floater.paralyzedBlocked' };
+    if (sherman.facing === null) return { reason: 'floater.noFacing', previewReason: 'floater.noFacing' };
+    const direction = dirSign === 1 ? sherman.facing : rotateDirection(sherman.facing, 3);
+    const to = neighbor(sherman.pos, direction as Direction);
+    const junction = this.campaignRuntime?.junction;
+    if (junction && this.activeCampaignSegmentIndex === 0) {
+      const route = junction.routes.find(r => !hexDistance(r.center, sherman.pos) && !hexDistance(r.marker, to));
+      if (route && !junction.selected && !map.has(to) && !GameSession.isPvp) return { to, evacExit: true, route };
+    } else if (!GameSession.isPvp && isPlayerTankEvacDrive(this.mission, sherman.pos, sherman.facing as Direction, dirSign, to, {
+      canExitTo: target => this.isCampaignNextSegmentEntry(target),
+    })) return { to, evacExit: true };
+    if (!map.get(to) || !this.canMoveToBattleTile(to)
+      || !map.canUnitCrossEdge(sherman.pos, to, sherman, { ignoreBreakwater, faction: sherman.faction })) {
+      return { reason: 'floater.blockedTerrain', previewReason: 'floater.blockedTerrain' };
     }
     const blocker = this.findMoveBlocker(sherman, to);
-    return blocker ? t('floater.enemyBlock') : null;
+    if (blocker) {
+      const previewReason = this.visibleMoveBlockerReason(sherman, to, blocker);
+      return { reason: previewReason ?? 'floater.moveUnavailable', previewReason };
+    }
+    return { to, evacExit: false };
+  }
+
+  private visibleMoveBlockerReason(mover: Unit, to: Axial, blocker: Unit): string | null {
+    const entry = unitMoveEntry(mover, mover.pos, to).to;
+    if (!this.isHexVisible(entry) || !this.isUnitVisible(blocker)) return null;
+    return this.areUnitsOnSameSide(mover, blocker) ? 'floater.friendlyBlock' : 'floater.occupied';
   }
 
   private mainGunLoadingLabel(unit: Unit): string {
@@ -20327,7 +17804,7 @@ export class BattleScene extends Component {
     if (!this.mission) return;
     if (anchor) {
       this.spawnUiFloaterAtNode(anchor, reason,
-        new Color(255, 200, 120, 255), { size: 22, dur: 1.0, rise: 24 });
+        new Color(255, 200, 120, 255), { width: 320, size: 18, dur: 2, rise: 12 });
       return;
     }
     const s = this.mission.sherman;
@@ -20345,6 +17822,9 @@ export class BattleScene extends Component {
       && this.dieStep(idx) !== 'attack'
       && this.dieStep(idx) !== 'misc') return;
     const slot = this.phaseDice[idx];
+    if (slot) this.playtest?.add('die_click', this.playtestMoment(), {
+      index: idx, pip: slot.pip, type: slot.type ?? this.playerStep, used: slot.used,
+    });
     const selectedWeaponDieIdx = this.selectedGunDieIdx >= 0
       ? this.selectedGunDieIdx
       : this.selectedMGDieIdx;
@@ -20360,11 +17840,13 @@ export class BattleScene extends Component {
     }
     if (!slot || slot.used) {
       this.closeDiePopover();
+      const anchor = slot?.used ? this.diceVisuals?.[idx]?.root : undefined;
+      if (anchor) this.showDieActionUnavailable(t('floater.dieAlreadyUsed'), anchor);
       return;
     }
     // GDD §3.6：移动阶段的"前进"(5/6) 与"后退"(1)，以及攻击阶段的"装填"(1/2)
     // 都只有单一动作、无分支选择 → 点一下直接执行，不再弹菜单。
-    // 但若存在同点搭档（= §3.6 对子动作可用），仍要走 popover 让玩家选择对子动作。
+    // 有同点搭档或灵活调度组合时保留菜单，让玩家决定如何支付。
     const hasDoubles = this.findDoublesPartner(idx) >= 0;
     if (this.dieStep(idx) === 'movement') {
       const a = classifyMoveDie(slot.pip);
@@ -20375,6 +17857,7 @@ export class BattleScene extends Component {
         return;
       }
       if (a === 'reverse' && !hasDoubles && !this.campaignMovementDiceCanReverseDirection()
+        && !this.adjacentPartners(idx).length
         && !this.driveActionUnavailable(-1)) {
         this.closeDiePopover();
         this.tryDriveSherman(idx, -1);
@@ -20391,13 +17874,83 @@ export class BattleScene extends Component {
       // 杂项阶段 1 点 = 灭火，无分支 → 直接执行。
       // 但若有同点搭档（= 可走"隐蔽"对子动作），则改走 popover 让玩家选择。
       const m = classifyMiscDie(slot.pip);
-      if (m === 'fire_suppress' && !hasDoubles && (this.mission?.sherman.fireLevel ?? 0) > 0) {
+      if (m === 'fire_suppress' && !hasDoubles && (this.mission?.sherman.fireLevel ?? 0) > 0
+        && !(this.mission?.allies?.length && !this.mission.data?.multiRegion && !GameSession.isPvp)) {
         this.closeDiePopover();
         this.tryFireSuppress(idx);
         return;
       }
     }
     this.showDiePopover(idx);
+  }
+
+  private radioContacts() {
+    const m = this.mission;
+    if (!m || GameSession.isPvp || m.data.multiRegion) return [];
+    return m.allies.filter(u => !u.destroyed && this.isUnitVisible(u));
+  }
+
+  private radioReason(unit: Unit, en: boolean) {
+    const m = this.mission!;
+    if (this.radioRequest?.turn === this.turn) return en ? 'Already sent this turn' : '本回合已发送请求';
+    const reason = radioBlock(m, unit, GameSession.gameMode === 'hardcore', en, radioRange(this.campaignCrew));
+    if (reason) return reason;
+    if (infantryLockedByTrain(m, unit)) return en ? 'Movement restricted' : '行动受限';
+    if (!m.enemies.some(e => !e.destroyed && !isAbandonedTank(e) && !isAttachedATGunCrew(e)
+      && isHostile(unit, e) && e.kind !== 'truck')) return en ? 'No allied action scheduled' : '当前无友军行动';
+    return '';
+  }
+
+  private openRadio(idx: number, recipient?: Unit, intent: RadioIntent = 'hold') {
+    const m = this.mission, die = this.phaseDice[idx];
+    if (!m || this.battleModalRoot || this.isBusy() || this.phase !== 'player' || this.outcome !== 'ongoing'
+      || this.playerStep !== 'misc' || !die || die.used) return;
+    const contacts = this.radioContacts(), en = getLang() === 'en';
+    const ally = recipient ?? contacts.find(u => !this.radioReason(u, en)) ?? contacts[0];
+    if (!ally || !contacts.includes(ally)) return;
+    const index = contacts.indexOf(ally), number = m.allies.indexOf(ally) + 1;
+    const name = unitDisplayName(ally.kind) + ' #' + number;
+    const reason = this.radioReason(ally, en);
+    const { goal, hint } = radioGoal(m, ally, intent, en);
+    this.closeDiePopover();
+    const { panel } = this.openBattleModal(en ? 'Radio request' : '无线电协同', 750, 500);
+    const root = this.battleModalRoot;
+    const line = (s: string, y: number, color = HUD_TEXT_COLOR) => {
+      const l = this.makeBattleModalLabel(panel, s, 0, y, 680, 34, 19, color);
+      l.enableWrapText = false; l.overflow = Label.Overflow.SHRINK;
+    };
+    const button = (label: string, x: number, y: number, w: number, active: boolean, fn: () => void) => {
+      const run = () => {
+        if (root && root === this.battleModalRoot && m === this.mission && this.phaseDice[idx] === die && !die.used) fn();
+      };
+      const btn = this.makeBattleRectButton(panel, x, y, w, 46, active ? PHASE_BTN_MOVE : MILITARY_UI.button, run);
+      this.mirrorBattleModalButtonLabel(this.makeBattleModalLabel(btn.node, label, 0, 0, w - 8, 42, 20, HUD_TEXT_COLOR), run);
+    };
+    const show = (unit: Unit, mode: RadioIntent) => { this.closeBattleModal(); this.openRadio(idx, unit, mode); };
+    line(name + '   ·   ' + hexDistance(m.sherman.pos, ally.pos) + (en ? ' hexes' : ' 格') + '   (' + (index+1) + '/' + contacts.length + ')', 139, DIE_FACE_SELECTED);
+    if (contacts.length > 1) for (const d of [-1, 1]) button(d < 0 ? '‹' : '›', d * 293, 139, 66, false,
+      () => show(contacts[(index + d + contacts.length) % contacts.length], intent));
+    line(en ? '1 misc die · One visible ally within ' + radioRange(this.campaignCrew) + ' hexes · Once per turn'
+      : '消耗 1 颗杂项骰 · 范围 ' + radioRange(this.campaignCrew) + ' 格内的 1 支可见友军 · 每回合 1 次', 86);
+    (['advance', 'hold', 'support'] as const).forEach((mode, i) =>
+      button((mode === intent ? '✓ ' : '') + radioName(mode, en), (i-1)*208, 25, 190, intent === mode, () => show(ally, mode)));
+    line(hint, -30);
+    line(en ? 'Next allied phase only. The ally chooses feasible actions.' : '仅本回合友军阶段有效。友军自行判断可行行动，不保证移动。', -76);
+    line(reason || (en ? 'Ready to receive' : '可以接收'), -121, reason ? STATUS_VALUE_DEAD : STATUS_VALUE_OK);
+    button(en ? 'Cancel' : '取消', -142, -188, 236, false, () => this.closeBattleModal());
+    button(reason ? (en ? 'Unavailable' : '无法发送') : (en ? 'Send request' : '确认发送'), 142, -188, 236, !reason, () => {
+      if (reason || this.isBusy() || this.phase !== 'player' || this.playerStep !== 'misc' || this.outcome !== 'ongoing') return;
+      if (!this.radioContacts().includes(ally)) return this.closeBattleModal();
+      if (this.radioReason(ally, en)) return show(ally, intent);
+      this.radioRequest = { turn: this.turn, recipient: ally.id, intent, goal };
+      this.closeBattleModal();
+      this.usePhaseDice([idx]);
+      const message = name + ' · ' + radioName(intent, en);
+      this.battleLog((en ? '[Radio] ' : '【无线电】') + message);
+      this.spawnFloater(ally.pos.q, ally.pos.r, message, DIE_FACE_SELECTED, { size: 21, dur: 1.5, rise: 35 });
+      this.updateHUD();
+      this.completePhaseDiceAction();
+    });
   }
 
   /** 关闭弹出动作菜单（如果有）。 */
@@ -20425,6 +17978,7 @@ export class BattleScene extends Component {
       onClick: () => void;
       unavailableReason: string | null;
       compactPair: boolean;
+      nativePair: boolean;
       pairGroup?: string;
       badge?: string;
       ammoTooltip?: ShellType;
@@ -20444,6 +17998,7 @@ export class BattleScene extends Component {
         onClick,
         unavailableReason,
         compactPair,
+        nativePair: doubles,
         badge,
         ammoTooltip,
       });
@@ -20481,6 +18036,13 @@ export class BattleScene extends Component {
       ? 'action.rotateTurret'
       : (GameSession.gameMode === 'hardcore') ? 'action.fireHardcore' : 'action.fire';
     const mainGunEffectId = unloadedTurretRotation ? 'turret-rotation' : 'main-gun';
+    const driveLabel = (text: string, sign: 1 | -1) => {
+      if (!this.campaignRuntime?.junction || this.activeCampaignSegmentIndex !== 0) return text;
+      const plan = this.playerDrivePlan(sign, this.playerStep === 'misc');
+      if (!('route' in plan) || !plan.route) return text;
+      const en = getLang() === 'en';
+      return text + (plan.route.id === 'north' ? (en ? ' → A Rescue' : ' → A 救援') : (en ? ' → B Transit' : ' → B 常规'));
+    };
 
     if (this.dieStep(idx) === 'movement') {
       const a = classifyMoveDie(slot.pip);
@@ -20491,35 +18053,44 @@ export class BattleScene extends Component {
           () => this.tryTurnSherman(idx, -1), this.turnActionUnavailable(), true);
         addItem(t('action.turnCW'), PHASE_BTN_MOVE,
           () => this.tryTurnSherman(idx, +1), this.turnActionUnavailable(), true);
+        if (this.campaignCrew && crewCanAdvance(this.campaignCrew, this.mission.sherman, slot.pip)) {
+          addItem(driveLabel(getLang() === 'en' ? 'Maneuver · Advance' : '灵活机动 · 前进', 1), PHASE_BTN_MOVE,
+            () => this.tryDriveSherman(idx, 1), this.driveActionUnavailable(1, 'driver'));
+        }
       } else if (a === 'drive') {
         if (transmissionAllowsBothDirections) {
-          addItem(t('action.reverse'), PHASE_BTN_MOVE,
+          addItem(driveLabel(t('action.reverse'), -1), PHASE_BTN_MOVE,
             () => this.tryDriveSherman(idx, -1), this.driveActionUnavailable(-1), true);
         }
-        addItem(t('action.advance'), PHASE_BTN_MOVE,
+        addItem(driveLabel(t('action.advance'), 1), PHASE_BTN_MOVE,
           () => this.tryDriveSherman(idx, +1), this.driveActionUnavailable(+1), transmissionAllowsBothDirections);
       } else if (a === 'reverse') {
         if (transmissionAllowsBothDirections) {
-          addItem(t('action.reverse'), PHASE_BTN_MOVE,
+          addItem(driveLabel(t('action.reverse'), -1), PHASE_BTN_MOVE,
             () => this.tryDriveSherman(idx, -1), this.driveActionUnavailable(-1), true);
-          addItem(t('action.advance'), PHASE_BTN_MOVE,
+          addItem(driveLabel(t('action.advance'), 1), PHASE_BTN_MOVE,
             () => this.tryDriveSherman(idx, +1), this.driveActionUnavailable(+1), true);
         } else {
-          addItem(t('action.reverse'), PHASE_BTN_MOVE,
+          addItem(driveLabel(t('action.reverse'), -1), PHASE_BTN_MOVE,
             () => this.tryDriveSherman(idx, -1), this.driveActionUnavailable(-1));
         }
+      }
+      for (const partner of this.adjacentPartners(idx)) {
+        const other = this.phaseDice[partner].pip;
+        addItem(driveLabel(t('action.adjacentAdvance', { a: Math.min(slot.pip, other), b: Math.max(slot.pip, other) }), 1),
+          DIE_ACTION_DOUBLES, () => this.tryDoublesDriverAdvance(idx, partner), this.driveActionUnavailable(1, 'driver'));
       }
       // §3.6 A 列对子：驾驶员前进 / 副驾驶 ↻ 60° / 副驾驶 ↺ 60°
       if (hasDoublesPartner) {
         if (a !== 'drive' && !transmissionAllowsBothDirections) {
-          addItem(t('action.doublesDriverAdvance'), DIE_ACTION_DOUBLES,
-            () => this.tryDoublesDriverAdvance(idx), this.driveActionUnavailable(+1, 'driver'));
+          addItem(driveLabel(t('action.doublesDriverAdvance'), 1), DIE_ACTION_DOUBLES,
+            () => this.tryDoublesDriverAdvance(idx), this.driveActionUnavailable(+1, 'driver'), false, undefined, true);
         }
         if (a !== 'turn') {
           addItem(t('action.doublesCoDriverTurnCCW'), DIE_ACTION_DOUBLES,
-            () => this.tryDoublesCoDriverTurn(idx, -1), this.turnActionUnavailable('coDriver'), true);
+            () => this.tryDoublesCoDriverTurn(idx, -1), this.turnActionUnavailable('coDriver'), true, undefined, true);
           addItem(t('action.doublesCoDriverTurnCW'), DIE_ACTION_DOUBLES,
-            () => this.tryDoublesCoDriverTurn(idx, +1), this.turnActionUnavailable('coDriver'), true);
+            () => this.tryDoublesCoDriverTurn(idx, +1), this.turnActionUnavailable('coDriver'), true, undefined, true);
         }
       }
     } else if (this.dieStep(idx) === 'attack') {
@@ -20553,12 +18124,17 @@ export class BattleScene extends Component {
         if (a === 'gun' && getGameModeConfig(GameSession.gameMode).precisionFire
           && resolvedLoadedShell(this.mission!.sherman) !== 'smoke') {
           addItem(t('action.precisionFire'), DIE_ACTION_DOUBLES,
-            () => this.selectPrecisionGunDie(idx), this.precisionGunActionUnavailable());
+            () => this.selectPrecisionGunDie(idx), this.precisionGunActionUnavailable(), false, undefined, true);
         }
       }
     } else if (this.dieStep(idx) === 'misc') {
       const m = classifyMiscDie(slot.pip);
       const sherman = this.mission ? this.mission.sherman : null;
+      if (this.mission?.allies?.length && !GameSession.isPvp && !this.mission.data?.multiRegion) {
+        const en = getLang() === 'en';
+        addItem(en ? 'Radio request' : '无线电协同', PHASE_BTN_MOVE, () => this.openRadio(idx),
+          !this.radioContacts().length ? (en ? 'No visible allies' : '没有可见友军') : null);
+      }
       switch (m) {
         case 'gunner_gun_or_reload':
           // 6 点 C 列：炮手主炮射击 / 装填手装填 → 二选一
@@ -20589,7 +18165,7 @@ export class BattleScene extends Component {
             () => this.tryTurnSherman(idx, -1), this.turnActionUnavailable('driver'), true);
           addItem(t('action.turnCW'), PHASE_BTN_MOVE,
             () => this.tryTurnSherman(idx, +1), this.turnActionUnavailable('driver'), true);
-          addItem(t('action.advance'), PHASE_BTN_MOVE,
+          addItem(driveLabel(t('action.advance'), 1), PHASE_BTN_MOVE,
             () => this.tryDriveSherman(idx, +1), this.driveActionUnavailable(+1, 'driver'));
           break;
         case 'repair':
@@ -20645,13 +18221,13 @@ export class BattleScene extends Component {
             : tileForbidsConcealment(this.mission?.map.get(sherman.pos)) ? t('floater.terrainNoConceal')
               : sherman.hidden ? t('floater.alreadyConcealed') : null;
         addItem(t('action.concealPair'), DIE_ACTION_DOUBLES,
-          () => this.tryConcealment(idx), concealReason);
+          () => this.tryConcealment(idx), concealReason, false, undefined, true);
         if (getGameModeConfig(GameSession.gameMode).miscCloseHatchWithDoubles) {
           const closeHatchReason = !sherman ? t('attack.reason.unknown')
             : sherman.crew && !sherman.crew.commander ? t('floater.hatchCommanderDead')
               : !sherman.hatchOpen ? t('floater.hatchAlreadyClosed') : null;
           addItem(t('action.closeHatchPair'), DIE_ACTION_DOUBLES,
-            () => this.tryCloseHatchWithDoubles(idx), closeHatchReason);
+            () => this.tryCloseHatchWithDoubles(idx), closeHatchReason, false, undefined, true);
         }
       }
     }
@@ -20667,7 +18243,10 @@ export class BattleScene extends Component {
     const items = this.playerDieActionItems(idx);
     if (items.length === 0) return;
 
-    const ITEM_W = 180, ITEM_H = 40, GAP = 6;
+    const GAP = 6;
+    const viewport = visibleSizeInRootSpace(UI_ROOT_SCALE);
+    const ITEM_W = Math.min(180, viewport.width - GAP * 2);
+    const ITEM_H = 40;
     // 成对的转向或移动按钮加上中间隔后总宽等于普通按钮，左右边缘对齐。
     const PAIR_ITEM_W = (ITEM_W - GAP) / 2;
     const rows: Array<typeof items> = [];
@@ -20689,10 +18268,12 @@ export class BattleScene extends Component {
     const slotWorldPos = vis.root.worldPosition;
     const parentUT = this.node.getComponent(UITransform);
     const local = parentUT ? parentUT.convertToNodeSpaceAR(slotWorldPos) : new Vec3(0, 0, 0);
-    // 紧贴骰子上沿，仅保留少量触控间距。
+    const insetX = Math.max(0, (viewport.width - ITEM_W) / 2 - GAP);
+    const insetY = Math.max(0, (viewport.height - panelH) / 2 - GAP);
+    const anchorY = local.y + BattleScene.DICE_TRAY_SLOT / 2 + 8 + panelH / 2;
     panel.setPosition(
-      local.x,
-      local.y + BattleScene.DICE_TRAY_SLOT / 2 + 8 + panelH / 2,
+      Math.max(-insetX, Math.min(insetX, local.x)),
+      Math.max(-insetY, Math.min(insetY, anchorY)),
       0,
     );
     this.node.addChild(panel);
@@ -20703,7 +18284,8 @@ export class BattleScene extends Component {
       for (let columnIndex = 0; columnIndex < row.length; columnIndex++) {
         const it = row[columnIndex];
         const itemW = row.length === 2 ? PAIR_ITEM_W : ITEM_W;
-        const btn = new Node(`DieAction${itemIndex++}`);
+        const choiceIndex = itemIndex++;
+        const btn = new Node(`DieAction${choiceIndex}`);
         btn.layer = this.node.layer;
         btn.addComponent(UITransform).setContentSize(itemW, ITEM_H);
         const x = row.length === 2
@@ -20720,7 +18302,7 @@ export class BattleScene extends Component {
         styleMilitaryLabel(lab);
         lab.fontSize = 20;
         lab.lineHeight = 24;
-        lab.color = HUD_TEXT_COLOR;
+        lab.color = it.unavailableReason ? new Color(31, 32, 27, 255) : HUD_TEXT_COLOR;
         lab.horizontalAlign = HorizontalTextAlignment.CENTER;
         lab.verticalAlign = VerticalTextAlignment.CENTER;
         lab.overflow = Label.Overflow.SHRINK;
@@ -20765,6 +18347,7 @@ export class BattleScene extends Component {
           bindButtonPressScale(btn);
           btn.on(Node.EventType.TOUCH_END, () => {
             playUiClick();
+            this.playtest?.add('die_action', this.playtestMoment(), { die: idx, choiceIndex, action: it.text });
             it.onClick();
           }, this);
         } else {
@@ -20775,6 +18358,9 @@ export class BattleScene extends Component {
           btn.on(Node.EventType.TOUCH_END, (event: EventTouch) => {
             event.propagationStopped = true;
             playUiClick();
+            this.playtest?.add('die_action_blocked', this.playtestMoment(), {
+              die: idx, choiceIndex, action: it.text, reason: it.unavailableReason!,
+            });
             this.showDieActionUnavailable(it.unavailableReason!, btn);
           }, this);
         }
@@ -20792,59 +18378,19 @@ export class BattleScene extends Component {
   private showAmmoTooltip(shellType: ShellType, event: EventMouse): void {
     if (!this.mission) return;
     this.closeAmmoTooltip();
-
-    const W = 470;
-    const H = shellType === 'he' ? 174 : 154;
-    const PAD = 18;
-    const sherman = this.mission.sherman;
-    const penetration = sherman.stats.penetration
-      + (shellType === 'hvap' ? HVAP_PENETRATION_BONUS : 0);
-    const effectiveRange = sherman.stats.effectiveRange
-      + (shellType === 'hvap' ? HVAP_EFFECTIVE_RANGE_BONUS : 0);
-    const params = {
-      penetration,
-      range: effectiveRange,
-      power: sherman.stats.highExplosivePower ?? 0,
-    };
-
-    const root = new Node(`AmmoTooltip-${shellType.toUpperCase()}`);
-    root.layer = this.node.layer;
-    root.addComponent(UITransform).setContentSize(W, H);
-    const bg = root.addComponent(Graphics);
-    drawFieldPanel(bg, W, H, new Color(29, 34, 27, 250), STATUS_PANEL_BORDER, STATUS_TITLE_COLOR);
-
-    this.makeLeftLabel(root, t(`ammo.tooltip.${shellType}.title`),
-      -W / 2 + PAD, H / 2 - 28, W - PAD * 2, 30,
-      22 * STATUS_PANEL_FONT_SCALE, STATUS_TITLE_COLOR);
-
-    const bodyNode = new Node('Description');
-    bodyNode.layer = this.node.layer;
-    const bodyTransform = bodyNode.addComponent(UITransform);
-    bodyTransform.setContentSize(W - PAD * 2, H - 64);
-    bodyTransform.setAnchorPoint(0, 1);
-    bodyNode.setPosition(-W / 2 + PAD, H / 2 - 54, 0);
-    const body = bodyNode.addComponent(Label);
-    body.fontSize = 17 * STATUS_PANEL_FONT_SCALE;
-    body.lineHeight = 24 * STATUS_PANEL_FONT_SCALE;
-    body.color = STATUS_LABEL_COLOR;
-    body.horizontalAlign = HorizontalTextAlignment.LEFT;
-    body.verticalAlign = VerticalTextAlignment.TOP;
-    body.overflow = Label.Overflow.SHRINK;
-    body.enableWrapText = true;
-    body.string = t(`ammo.tooltip.${shellType}.description`, params);
-    root.addChild(bodyNode);
-
-    const uiPos = event.getUILocation();
-    const parentTransform = this.node.getComponent(UITransform);
-    const local = parentTransform
-      ? parentTransform.convertToNodeSpaceAR(new Vec3(uiPos.x, uiPos.y, 0))
-      : new Vec3(uiPos.x, uiPos.y, 0);
-    const centerX = local.x + (local.x >= 0 ? -W / 2 : W / 2);
-    const centerY = local.y + (local.y >= 0 ? -H / 2 : H / 2);
-    root.setPosition(centerX, centerY, 0);
-    this.node.addChild(root);
-    root.setSiblingIndex(this.node.children.length - 1);
-    this.ammoTooltipRoot = root;
+    this.ammoTooltipRoot = buildAmmoTooltipNode({
+      shellType,
+      event,
+      parent: this.node,
+      layer: this.node.layer,
+      sherman: this.mission.sherman,
+      fontScale: STATUS_PANEL_FONT_SCALE,
+      panelBorder: STATUS_PANEL_BORDER,
+      titleColor: STATUS_TITLE_COLOR,
+      labelColor: STATUS_LABEL_COLOR,
+      makeLeftLabel: (parent, text, x, y, w, h, fontSize, color) =>
+        this.makeLeftLabel(parent, text, x, y, w, h, fontSize, color),
+    });
   }
 
   private closeAmmoTooltip(): void {
@@ -20928,14 +18474,16 @@ export class BattleScene extends Component {
    * 若骰子动作与请求方向不匹配，直接忽略（按钮层已分开提供，这里是双保险）。
    * 若目标格无法进入（越界 / 水域或林地 / 被活着的敌方占据），弹警告浮字并 *不* 消耗骰子。
    */
-  private tryDriveSherman(dieIdx: number, dirSign: 1 | -1) {
+  private tryDriveSherman(dieIdx: number, dirSign: 1 | -1, confirmed?: CampaignRoute) {
     if (!this.mission) return;
     const slot = this.phaseDice[dieIdx];
     if (!slot || slot.used) return;
     if (this.dieStep(dieIdx) === 'movement') {
       const act = classifyMoveDie(slot.pip);
-      if (act !== 'drive' && act !== 'reverse') return;
-      const nativeDirection = act === 'drive' ? +1 : -1;
+      const flexible = act === 'turn' && dirSign === 1 && this.campaignCrew
+        && crewCanAdvance(this.campaignCrew, this.mission.sherman, slot.pip);
+      if (act !== 'drive' && act !== 'reverse' && !flexible) return;
+      const nativeDirection = act === 'drive' || flexible ? +1 : -1;
       if (dirSign !== nativeDirection && !this.campaignMovementDiceCanReverseDirection()) return;
     } else if (this.dieStep(dieIdx) === 'misc') {
       // 杂项阶段 driver_turn_or_drive (die=3) 只允许前进 1 格
@@ -20946,66 +18494,25 @@ export class BattleScene extends Component {
     }
     if (this.dieStep(dieIdx) === 'misc' && !this.checkCrewAlive('driver')) { this.closeDiePopover(); return; }
 
-    const { map, sherman } = this.mission;
-    // §3.5 瘫痪：不可前进 / 后退；骰子保留不消耗
-    if (sherman.paralyzed) {
-      this.spawnFloater(sherman.pos.q, sherman.pos.r, t('floater.paralyzedBlocked'),
-        new Color(255, 160, 160, 255), { size: 22, dur: 0.9, rise: 24 });
+    const sherman = this.mission.sherman;
+    const plan = this.playerDrivePlan(dirSign, this.dieStep(dieIdx) === 'misc' && dirSign === 1);
+    if ('reason' in plan) {
       this.closeDiePopover();
-      return;
-    }
-    if (sherman.facing === null) {
-      this.spawnFloater(sherman.pos.q, sherman.pos.r, t('floater.noFacing'),
+      this.spawnFloater(sherman.pos.q, sherman.pos.r, t(plan.reason),
         new Color(255, 120, 120, 255), { size: 22, dur: 0.9, rise: 24 });
       return;
     }
-    const driveDir = dirSign === 1 ? sherman.facing : rotateDirection(sherman.facing, 3);
-    const to = neighbor(sherman.pos, driveDir as 0 | 1 | 2 | 3 | 4 | 5);
-    if (!GameSession.isPvp && isPlayerTankEvacDrive(this.mission, sherman.pos, sherman.facing as Direction, dirSign, to, {
-      canExitTo: (target) => this.isCampaignNextSegmentEntry(target),
-    })) {
-      markAmbushAction(sherman);
-      clearLockedFire(sherman);
-      this.usePhaseDice([dieIdx]);
-      this.closeDiePopover();
-      this.breakConcealment(sherman);
-      this.anim = {
-        unit: sherman,
-        kind: 'move',
-        fromQ: sherman.pos.q,
-        fromR: sherman.pos.r,
-        toQ: to.q,
-        toR: to.r,
-        t: 0,
-        dur: Math.max(0.05, this.moveDuration),
-        evacExit: true,
-      };
-      this.refreshPhaseUI();
-      this.updateHUD();
-      this.redraw();
-      this.battleLogI18n('battleLog.move.evacuate', { q: to.q, r: to.r });
-      return;
+    if (confirmed && confirmed !== plan.route) return;
+    if (plan.route) {
+      const route = plan.route;
+      if (!confirmed) return this.routePanel(route, () => this.tryDriveSherman(dieIdx, dirSign, route));
+      if (!this.lockRoute(route)) return;
     }
-    const tile = map.get(to);
-    // 桥梁规则（GDD §3.2）：水域+桥梁可入；入 / 出方向须落在 bridgeEnds 端，否则等同越水阻挡。
-    const canCrossBreakwater = this.dieStep(dieIdx) === 'misc' && dirSign === 1;
-    if (!tile || !this.canMoveToBattleTile(to) || !map.canUnitCrossEdge(sherman.pos, to, sherman, {
-      ignoreBreakwater: canCrossBreakwater,
-      faction: sherman.faction,
-    })) {
-      this.spawnFloater(sherman.pos.q, sherman.pos.r, t('floater.blockedTerrain'),
-        new Color(255, 120, 120, 255), { size: 22, dur: 0.9, rise: 24 });
-      this.closeDiePopover();
-      return;
+    const { to, evacExit } = plan;
+    if (this.playtest && this.dieStep(dieIdx) === 'movement' && classifyMoveDie(slot.pip) !== 'turn'
+      && dirSign !== (classifyMoveDie(slot.pip) === 'drive' ? 1 : -1)) {
+      this.playtest.upgrade(this.playtestMoment(), 'improved_transmission', 'face', 0, 1, String(slot.pip));
     }
-    const blocker = this.findMoveBlocker(sherman, to);
-    if (blocker) {
-      this.spawnFloater(sherman.pos.q, sherman.pos.r, t('floater.enemyBlock'),
-        new Color(255, 120, 120, 255), { size: 22, dur: 0.9, rise: 24 });
-      this.closeDiePopover();
-      return;
-    }
-
     this.usePhaseDice([dieIdx]);
     this.closeDiePopover();
     markAmbushAction(sherman);
@@ -21021,11 +18528,12 @@ export class BattleScene extends Component {
       toR: to.r,
       t: 0,
       dur: Math.max(0.05, this.moveDuration),
+      evacExit,
     };
     this.refreshPhaseUI();
     this.updateHUD();
     this.redraw();
-    this.battleLogI18n('battleLog.move.drive', {
+    this.battleLogI18n(evacExit ? 'battleLog.move.evacuate' : 'battleLog.move.drive', {
       actionKey: dirSign === 1 ? 'die.hint.drive' : 'die.hint.reverse',
       q: to.q,
       r: to.r,
@@ -21265,6 +18773,9 @@ export class BattleScene extends Component {
       sherman.loaded = true;
       sherman.loadedShell = null;
       sherman.reloadProgress = 0;
+    }
+    if (this.playtest && this.dieStep(dieIdx) === 'attack' && classifyAttackDie(slot.pip) === 'gun') {
+      this.playtest.upgrade(this.playtestMoment(), 'ready_rack', 'face', 0, 1, String(slot.pip));
     }
     this.usePhaseDice([dieIdx]);
     playCannonReload();
@@ -21524,6 +19035,8 @@ export class BattleScene extends Component {
       return;
     }
     sherman.fireLevel = lvl - 1;
+    if (extinguisherRepairDie) this.playtest?.upgrade(this.playtestMoment(), 'automatic_extinguisher',
+      'face', 0, 1, String(slot.pip));
     this.usePhaseDice([dieIdx]);
     this.closeDiePopover();
     this.spawnFloater(sherman.pos.q, sherman.pos.r, t('floater.fireReduced'),
@@ -21561,7 +19074,7 @@ export class BattleScene extends Component {
     if (!this.mission) return;
     if (this.playerStep !== 'attack' && this.playerStep !== 'misc') return;
     if (this.selectedMGDieIdx < 0) return;
-    const { map, sherman } = this.mission;
+    const { sherman } = this.mission;
     const units = this.allUnits();
     target = mountedMachineGunTarget(target, units);
     const slot = this.phaseDice[this.selectedMGDieIdx];
@@ -21569,19 +19082,11 @@ export class BattleScene extends Component {
 
     const machineGun = selectedMachineGun ?? this.tankMachineGunSelection(sherman, target) ?? undefined;
 
-    const check = canMGAttack({ attacker: sherman, target, map, theater: this.mission.data.theater, units, smokeHexes: this.mission.smokeHexes, weather: this.currentWeather(), requireOwnVision: (GameSession.gameMode === 'hardcore'), lockedFire: (GameSession.gameMode === 'hardcore'), expandedTurretDirections: getGameModeConfig(GameSession.gameMode).expandedTurretDirections, atGunCrewTargets: (GameSession.gameMode === 'hardcore'), ...this.tankMachineGunContext(sherman, target, machineGun) });
-    if (!check.ok) {
-      this.battleLogI18n('battleLog.combat.cannotAttack', {
-        reasonKey: check.reason ?? 'attack.reason.unknown',
-      });
-      const msg = t(check.reason ?? 'attack.reason.unknown');
-      this.spawnFloater(sherman.pos.q, sherman.pos.r, msg,
-        new Color(255, 120, 120, 255), { size: 22, dur: 0.9, rise: 24 });
-      return;
-    }
-    if ((GameSession.gameMode !== 'hardcore') && !turretAlreadyAimed
-      && !this.canTurretReachDirection(sherman, this.turretTargetDirection(sherman, target))) {
-      this.showGunAimWarning('attack.reason.turretTraverseSpeed');
+    const ctx = this.playerMGContext(target, machineGun);
+    const rejection = this.playerMGTargetRejection(ctx);
+    if (rejection) {
+      this.battleLogI18n('battleLog.combat.cannotAttack', { reasonKey: rejection });
+      this.showGunAimWarning(rejection);
       return;
     }
     if (!turretAlreadyAimed) this.hideTurretTargetOverlayForCommittedAction();
@@ -21601,7 +19106,6 @@ export class BattleScene extends Component {
       return;
     }
 
-    const ctx = { attacker: sherman, target, map, theater: this.mission.data.theater, units, smokeHexes: this.mission.smokeHexes, weather: this.currentWeather(), atGunCrewTargets: (GameSession.gameMode === 'hardcore'), ...this.tankMachineGunContext(sherman, target, machineGun) };
     markAmbushAction(sherman);
     markAmbushTargeted(target);
     const maxRoll = maxMGHitRoll(ctx);
@@ -21773,6 +19277,8 @@ export class BattleScene extends Component {
       return;
     }
     this.deployUnitSmoke(s, 'friendly', true);
+    if (slot.pip === 2 || slot.pip === 4) this.playtest?.upgrade(this.playtestMoment(), 'smoke_launcher',
+      'face', 0, 1, String(slot.pip));
     this.usePhaseDice([dieIdx]);
     this.closeDiePopover();
     this.spawnFloater(unitTurretHex(s).q, unitTurretHex(s).r, t('floater.smokeDeployed'),
@@ -21888,11 +19394,11 @@ export class BattleScene extends Component {
    */
   private findDoublesPartner(dieIdx: number): number {
     const slot = this.phaseDice[dieIdx];
-    if (!slot) return -1;
+    if (!slot || slot.used || slot.returned) return -1;
     for (let i = 0; i < this.phaseDice.length; i++) {
       if (i === dieIdx) continue;
       const p = this.phaseDice[i];
-      if (p && !p.used && p.pip === slot.pip && this.dieStep(i) === this.dieStep(dieIdx)) return i;
+      if (p && !p.used && !p.returned && p.pip === slot.pip && this.dieStep(i) === this.dieStep(dieIdx)) return i;
     }
     return -1;
   }
@@ -21937,76 +19443,51 @@ export class BattleScene extends Component {
     return true;
   }
 
-  /**
-   * §3.6 A 列对子：驾驶员前进 1 格（仅移动阶段）。
-   * 消耗一对同点骰；走 tryDriveSherman 的几何 / 地形校验逻辑，但绕过"骰面=drive"的判定。
-   * 若驾驶员阵亡或瘫痪或地形 / 敌方阻挡，骰子不消耗。
-   */
-  private tryDoublesDriverAdvance(dieIdx: number) {
+  /** Only consecutive movement dice can pay for the prototype. No changes to native doubles. */
+  private adjacentPartners(dieIdx: number): number[] {
+    if (this.playerStep !== 'attack' || this.adjacentMoveUsedTurn === this.turn
+      || !this.campaignUpgradeActive('adjacent_move')) return [];
+    return adjacentMovePartners(this.phaseDice, dieIdx, this.campaignMovementDiceCanReverseDirection());
+  }
+
+  /** Driver advance, using a native pair or an explicitly selected adjacent payment. */
+  private tryDoublesDriverAdvance(dieIdx: number, adjacentIndex?: number, confirmed?: CampaignRoute) {
     if (!this.mission) return;
     if (this.dieStep(dieIdx) !== 'movement') return;
     const slot = this.phaseDice[dieIdx];
     if (!slot || slot.used) return;
+    if (adjacentIndex !== undefined && (this.phase !== 'player' || this.outcome !== 'ongoing' || this.isBusy()
+      || !this.adjacentPartners(dieIdx).includes(adjacentIndex))) return;
     if (!this.checkCrewAlive('driver')) { this.closeDiePopover(); return; }
 
-    const { map, sherman } = this.mission;
-    if (sherman.paralyzed) {
-      this.spawnFloater(sherman.pos.q, sherman.pos.r, t('floater.paralyzedBlocked'),
-        new Color(255, 160, 160, 255), { size: 22, dur: 0.9, rise: 24 });
+    const sherman = this.mission.sherman;
+    const plan = this.playerDrivePlan(1, false);
+    if ('reason' in plan) {
       this.closeDiePopover();
-      return;
-    }
-    if (sherman.facing === null) {
-      this.spawnFloater(sherman.pos.q, sherman.pos.r, t('floater.noFacing'),
+      this.spawnFloater(sherman.pos.q, sherman.pos.r, t(plan.reason),
         new Color(255, 120, 120, 255), { size: 22, dur: 0.9, rise: 24 });
-      this.closeDiePopover();
       return;
     }
-    const driveDir = sherman.facing;
-    const to = neighbor(sherman.pos, driveDir as 0 | 1 | 2 | 3 | 4 | 5);
-    if (!GameSession.isPvp && isPlayerTankEvacDrive(this.mission, sherman.pos, sherman.facing as Direction, 1, to, {
-      canExitTo: (target) => this.isCampaignNextSegmentEntry(target),
-    })) {
-      if (!this.consumeDoubles(dieIdx)) return;
-      markAmbushAction(sherman);
-      clearLockedFire(sherman);
-      this.closeDiePopover();
-      this.breakConcealment(sherman);
-      this.anim = {
-        unit: sherman,
-        kind: 'move',
-        fromQ: sherman.pos.q,
-        fromR: sherman.pos.r,
-        toQ: to.q,
-        toR: to.r,
-        t: 0,
-        dur: Math.max(0.05, this.moveDuration),
-        evacExit: true,
-      };
-      this.refreshPhaseUI();
-      this.updateHUD();
-      this.redraw();
-      this.battleLogI18n('battleLog.move.doublesEvacuate', { q: to.q, r: to.r });
-      return;
+    if (confirmed && confirmed !== plan.route) return;
+    if (plan.route) {
+      const route = plan.route;
+      if (adjacentIndex === undefined && this.findDoublesPartner(dieIdx) < 0) return;
+      if (!confirmed) return this.routePanel(route, () => this.tryDoublesDriverAdvance(dieIdx, adjacentIndex, route));
+      if (!this.lockRoute(route)) return;
     }
-    const tile = map.get(to);
-    // 桥梁规则（GDD §3.2）：与单骰 drive 路径一致 —— 水域+桥梁需边向落在 bridgeEnds 端
-    if (!tile || !this.canMoveToBattleTile(to) || !map.canUnitCrossEdge(sherman.pos, to, sherman, { faction: sherman.faction })) {
-      this.spawnFloater(sherman.pos.q, sherman.pos.r, t('floater.blockedTerrain'),
-        new Color(255, 120, 120, 255), { size: 22, dur: 0.9, rise: 24 });
-      this.closeDiePopover();
-      return;
-    }
-    const blocker = this.findMoveBlocker(sherman, to);
-    if (blocker) {
-      this.spawnFloater(sherman.pos.q, sherman.pos.r, t('floater.enemyBlock'),
-        new Color(255, 120, 120, 255), { size: 22, dur: 0.9, rise: 24 });
-      this.closeDiePopover();
-      return;
-    }
+    const { to, evacExit } = plan;
 
-    // 几何校验通过 → 消耗对子并开始前进动画
-    if (!this.consumeDoubles(dieIdx)) return;
+    // The two payments share movement validation and animation, but only a native pair consumes doubles.
+    if (adjacentIndex === undefined) {
+      if (!this.consumeDoubles(dieIdx)) return;
+    } else {
+      const other = this.phaseDice[adjacentIndex].pip;
+      const low = Math.min(slot.pip, other);
+      this.adjacentMoveUsedTurn = this.turn;
+      this.usePhaseDice([dieIdx, adjacentIndex]);
+      this.turnReport?.upgrade(this.turn, 'adjacentMove', low);
+      this.playtest?.upgrade(this.playtestMoment(), 'adjacent_move', 'adjacent', 0, 1, low + '+' + (low + 1));
+    }
     markAmbushAction(sherman);
     clearLockedFire(sherman);
     this.closeDiePopover();
@@ -22020,11 +19501,18 @@ export class BattleScene extends Component {
       toR: to.r,
       t: 0,
       dur: Math.max(0.05, this.moveDuration),
+      evacExit,
     };
     this.refreshPhaseUI();
     this.updateHUD();
     this.redraw();
-    this.battleLogI18n('battleLog.move.doublesDrive', { q: to.q, r: to.r });
+    if (adjacentIndex !== undefined) {
+      const other = this.phaseDice[adjacentIndex].pip;
+      this.battleLogI18n(evacExit ? 'battleLog.adjacentExit' : 'battleLog.adjacentAdvance',
+        { a: Math.min(slot.pip, other), b: Math.max(slot.pip, other), q: to.q, r: to.r });
+    } else {
+      this.battleLogI18n(evacExit ? 'battleLog.move.doublesEvacuate' : 'battleLog.move.doublesDrive', { q: to.q, r: to.r });
+    }
   }
 
   /**
@@ -22123,11 +19611,78 @@ export class BattleScene extends Component {
 
   // ---------- 智能"下一阶段" ----------
 
-  /**
-   * 右下角按钮点击：
-   *   - 移动 / 攻击 / 杂项子阶段内 → endCurrentSubPhase（杂项结束会进着火检定）
-   *   - 选择阶段且 A+B 已完成、杂项未开始 → 手动进入杂项（与自动进杂项二选一即可）
-   */
+  /** Optional exit from the mixed phase. Previewing and cancelling never change the tray. */
+  private openReserveChoice() {
+    if (this.isBusy() || this.phase !== 'player' || this.outcome !== 'ongoing' || this.playerStep !== 'attack'
+      || !this.campaignUpgradeActive('chosen_reserve') || this.chosenReserve) return;
+    const choices = this.phaseDice.filter(canReserveDie);
+    if (!choices.length) return;
+    this.closeDiePopover();
+    this.closeAllBattleModals();
+    this.playtest?.add('reserve_open', this.playtestMoment(), { count: choices.length });
+    const cancel = () => {
+      this.playtest?.add('reserve_cancel', this.playtestMoment());
+      this.closeBattleModal();
+    };
+    const { panel } = this.openBattleModal(t('campaignUpgrade.chosenReserve.name'), 690, 432, cancel);
+    const root = this.battleModalRoot;
+    const gold = DIE_FACE_SELECTED;
+    const label = (text: string, x: number, y: number, width: number, size: number, color = HUD_TEXT_COLOR) => {
+      const lab = this.makeBattleModalLabel(panel, text, x, y, width, size + 10, size, color);
+      lab.overflow = Label.Overflow.SHRINK;
+      lab.enableWrapText = false;
+      return lab;
+    };
+    label(t('reserve.hint'), 0, 121, 642, 19);
+    const summary = label(t('reserve.pick'), 0, -104, 628, 21, gold);
+    let selected: ReservedDie & DieSlot | undefined;
+    const refresh: Array<() => void> = [];
+    const footer = (name: string, text: string, x: number, color: Color, click: () => void) => {
+      const btn = this.makeBattleRectButton(panel, x, -164, 254, 52, color, click);
+      btn.node.name = name;
+      const lab = this.makeBattleModalLabel(btn.node, text, 0, 0, 242, 48, 21, HUD_TEXT_COLOR);
+      this.mirrorBattleModalButtonLabel(lab, click);
+      return btn;
+    };
+    footer('ReserveCancel', t('reserve.cancel'), -141, PHASE_BTN_MOVE, cancel);
+    const confirm = footer('ReserveConfirm', t('reserve.confirm'), 141, DIE_ACTION_UNAVAILABLE, () => {
+      if (!selected || !root || this.battleModalRoot !== root || this.isBusy()) return;
+      this.closeBattleModal();
+      this.endCurrentSubPhase('player_ended', selected);
+    });
+    for (const type of ['attack', 'movement'] as const) {
+      const y = type === 'attack' ? 62 : -30;
+      const name = t('battleLog.phase.' + type);
+      label(name, -258, y, 132, 22, gold);
+      // Fresh equal faces of a column are interchangeable. Keep the concrete slot for settlement.
+      const faces = Array.from(new Set(choices.filter(d => d.type === type).map(d => d.pip))).sort((a,b) => a - b);
+      if (!faces.length) label(t('reserve.none'), 40, y, 420, 18, DIE_HINT_GREY);
+      faces.forEach((pip, i) => {
+        const die = choices.find(d => d.type === type && d.pip === pip)!;
+        const x = -151 + i * 84;
+        const pick = () => {
+          selected = die;
+          this.playtest?.add('reserve_pick', this.playtestMoment(), { rollId: die.rollId, type, pip });
+          summary.string = t('reserve.preview', { name, n: pip });
+          confirm.redraw(BATTLE_BTN_ACCENT);
+          refresh.forEach(draw => draw());
+        };
+        const btn = this.makeBattleRectButton(panel, x, y, 56, 56, this.playerDieFillColor(type), pick);
+        btn.node.name = 'Reserve_' + type + '_' + pip;
+        const draw = () => {
+          const active = selected === die;
+          btn.redraw(active ? BATTLE_BTN_ACCENT : this.playerDieFillColor(type), { border: active });
+          this.drawDiePips(btn.graphics, pip, 51, DIE_FACE_TEXT);
+        };
+        refresh.push(draw);
+        draw();
+        const hint = label(this.dieActionHint(pip, type).text, x, y - 42, 80, 16);
+        hint.node.on(Node.EventType.TOUCH_END, pick);
+      });
+    }
+  }
+
+  /** 右下角直接推进阶段，跳过可选的指定储备。 */
   private onAdvanceClicked() {
     if (this.isPvpWaitingForRemoteAction()) return;
     playUiClick();
@@ -22135,6 +19690,7 @@ export class BattleScene extends Component {
     if (this.phase !== 'player') return;
     if (this.outcome !== 'ongoing') return;
 
+    this.playtest?.add('advance', this.playtestMoment());
     if (this.playerStep === 'movement' || this.playerStep === 'attack' || this.playerStep === 'misc') {
       this.endCurrentSubPhase();
       return;
@@ -22186,64 +19742,16 @@ export class BattleScene extends Component {
     const currentId = regionAt(mission, mission.sherman.pos);
     if (this.multiRegionMinimap?.isValid && this.multiRegionMinimapRegion === currentId) return;
     this.multiRegionMinimap?.destroy();
-    const thumbnail = buildMultiRegionMinimap(mission);
-    const root = new Node('MultiRegionMinimap');
-    root.layer = this.node.layer;
-    const { width: panelWidth, height: panelHeight } = REGION_MINIMAP_SIZE;
-    root.addComponent(UITransform).setContentSize(panelWidth, panelHeight);
-    const { width } = visibleSizeInRootSpace(UI_ROOT_SCALE);
-    root.setPosition(-width / 2 + panelWidth / 2 + 12, 130, 0);
-    this.node.addChild(root);
-    this.multiRegionMinimap = root;
+    this.multiRegionMinimap = buildMultiRegionMinimapNode(
+      this.node,
+      this.node.layer,
+      mission,
+      state.intelTurn,
+      UI_ROOT_SCALE,
+      (parent, text, x, y, w, h, fontSize, color) =>
+        this.makeBattleModalLabel(parent, text, x, y, w, h, fontSize, color),
+    );
     this.multiRegionMinimapRegion = currentId;
-    const g = root.addComponent(Graphics);
-    g.fillColor = new Color(18, 27, 25, 242);
-    g.strokeColor = new Color(104, 115, 94, 225);
-    g.lineWidth = 1;
-    g.roundRect(-panelWidth / 2, -panelHeight / 2, panelWidth, panelHeight, 9); g.fill(); g.stroke();
-    this.makeBattleModalLabel(root, `区域态势  ·  回合 ${state.intelTurn}`, 0, 91, 204, 21, 14, new Color(225, 224, 203));
-    for (const cell of thumbnail.cells) {
-      g.fillColor = new Color(cell.color[0], cell.color[1], cell.color[2]);
-      g.strokeColor = new Color(28, 39, 32, 125); g.lineWidth = .45;
-      this.traceHexPathOn(g, cell.x, cell.y, thumbnail.radius);
-      g.fill(); g.stroke();
-    }
-    for (const cell of thumbnail.cells) {
-      g.strokeColor = new Color(210, 205, 176, 230);
-      g.lineWidth = Math.max(.8, thumbnail.radius * .19);
-      for (const road of cell.roads) { g.moveTo(road.from.x, road.from.y); g.lineTo(road.to.x, road.to.y); }
-      g.stroke();
-      if (cell.building) {
-        const size = Math.max(1.6, thumbnail.radius * .4);
-        g.fillColor = new Color(240, 222, 167);
-        g.rect(cell.x - size / 2, cell.y - size / 2, size, size); g.fill();
-      }
-    }
-    // One boundary per region, with a dark underlay to keep the tint legible over terrain.
-    for (const pass of [0, 1]) for (const region of thumbnail.regions) {
-      const rgb = REGION_MINIMAP_COLORS[region.state];
-      g.strokeColor = pass === 0 ? new Color(18, 27, 25, 255) : new Color(rgb[0], rgb[1], rgb[2]);
-      g.lineWidth = pass === 0 ? 3 : 1.25;
-      for (const edge of region.edges) { g.moveTo(edge.from.x, edge.from.y); g.lineTo(edge.to.x, edge.to.y); }
-      g.stroke();
-    }
-    for (const region of thumbnail.regions) {
-      const rgb = REGION_MINIMAP_COLORS[region.state];
-      g.fillColor = new Color(18, 27, 25, 224);
-      g.strokeColor = region.current ? new Color(248, 222, 150) : new Color(rgb[0], rgb[1], rgb[2], 200);
-      g.lineWidth = region.current ? 1.4 : .7;
-      g.roundRect(region.x - 21, region.y - 13, 42, 27, 4); g.fill(); g.stroke();
-      this.makeBattleModalLabel(root, `${region.current ? '◆ ' : ''}${region.id}`, region.x, region.y + 6,
-        42, 13, 10, region.current ? new Color(255, 228, 158) : new Color(239, 237, 217));
-      this.makeBattleModalLabel(root, region.power, region.x, region.y - 6, 42, 13, 9, new Color(229, 230, 215));
-    }
-    const legend = [['friendly', '己方'], ['enemy', '敌方'], ['contested', '交战'], ['empty', '无人']] as const;
-    legend.forEach(([status, label], index) => {
-      const x = -94 + index * 50, rgb = REGION_MINIMAP_COLORS[status];
-      g.fillColor = new Color(rgb[0], rgb[1], rgb[2]); g.circle(x, -82, 2); g.fill();
-      this.makeBattleModalLabel(root, label, x + 18, -82, 30, 14, 9, new Color(183, 194, 179));
-    });
-    this.makeBattleModalLabel(root, '战力：我 / 敌    ◆ 当前区', 0, -98, 204, 14, 9, new Color(168, 179, 165));
   }
 
   private clearRegionalTransientEffects(): void {
@@ -22339,7 +19847,9 @@ export class BattleScene extends Component {
 
   /** One click/preview target per hex; non-infantry takes precedence over infantry. */
   private playerMainGunHexTargets(): Unit[] {
-    return selectMainGunTargetsByHex(this.playerMainGunTargets().flatMap(unit => unitOccupiedHexes(unit).map(pos => unitHitView(unit, pos))));
+    return selectMainGunTargetsByHex(this.playerMainGunTargets()
+      .filter(unit => !unit.destroyed && this.isUnitVisible(unit))
+      .flatMap(unit => unitOccupiedHexes(unit).filter(pos => this.isHexVisible(pos)).map(pos => unitHitView(unit, pos))));
   }
 
   private aiFriendliesFor(actor: Unit): Unit[] {
@@ -22372,6 +19882,8 @@ export class BattleScene extends Component {
   /** 转向优先追踪共享视野内敌人，其次上回合敌方最后攻击格，最后才是对方出生格。 */
   private currentAITurnTargetPosition(actor: Unit, supportStep?: Axial | null): Axial {
     if (!this.mission) return { ...actor.pos };
+    const order = this.radioRequest && requestFor(this.radioRequest, this.turn, actor);
+    if (order && order.intent !== 'hold') return order.goal;
     const support = supportStep === undefined
       ? this.mission.data?.multiRegion ? regionalSupportStep(this.mission, actor) : null
       : supportStep;
@@ -22557,6 +20069,8 @@ export class BattleScene extends Component {
   /** 玩家行动结束后的独立着火检定阶段；完成后才进入友方/敌方行动。 */
   private beginFireCheckPhase() {
     if (!this.mission) return;
+    this.playtest?.beginWait(this.turn, this.fastAI);
+    seedSavedVisuals(this.allUnits(), this.rng.getState(), this.turn);
     this.phase = 'fireCheck';
     this.playerStep = 'choose';
     this.phaseDice = [];
@@ -22570,6 +20084,7 @@ export class BattleScene extends Component {
 
   private continueAfterPlayerFireCheck() {
     if (!this.mission) return;
+    this.turnReport?.observe(this.turn, 'fireCheck');
     clearLockedFire(this.mission.sherman);
     endAmbushTurn(this.mission.sherman, unitOccupiedHexes(this.mission.sherman).some(pos => this.hasSmokeAt(pos)));
     this.outcome = this.computeOutcome();
@@ -22709,11 +20224,13 @@ export class BattleScene extends Component {
     this.updateHUD();
     this.redraw();
     this.ensurePvpLocalTurnTimer();
+    if (this.turnReport) this.refreshReportStrip();
     this.battleLogI18n('battleLog.playerTurnStart', { turn: this.turn });
   }
 
   private beginEnemyPhase() {
     if (!this.mission) return;
+    this.radioRequest = undefined;
     if (GameSession.isPvp) {
       this.submitPvpTurnEnd();
       return;
@@ -23041,13 +20558,11 @@ export class BattleScene extends Component {
   private closeBattleModal() {
     if (this.battleModalRoot && this.battleModalRoot.isValid) this.battleModalRoot.destroy();
     this.battleModalRoot = null;
-    this.battleSettingsRefs = null;
   }
 
   private closeAllBattleModals() {
     this.closeBattleModal();
     this.closeTileInspectModal();
-    this.setCombatLogExpanded(false);
   }
 
   private closeTileInspectModal() {
@@ -23055,8 +20570,6 @@ export class BattleScene extends Component {
       this.unschedule(this.onTileInspectBarFrame);
       this.onTileInspectBarFrame = null;
     }
-    this.tileInspectScroll = null;
-    this.tileInspectVBar = null;
     const r = this.tileInspectModalRoot;
     this.tileInspectModalRoot = null;
     if (r && r.isValid) r.destroy();
@@ -23069,25 +20582,7 @@ export class BattleScene extends Component {
     if (!ut) return null;
     const uiPos = event.getUILocation();
     const localPos = ut.convertToNodeSpaceAR(new Vec3(uiPos.x, uiPos.y, 0));
-    const tiles = this.mission.map.all();
-    let target: Tile | null = null;
-    let minDist = Infinity;
-    for (const t of tiles) {
-      const c = this.project(t.pos.q, t.pos.r);
-      const d = Math.hypot(c.x - localPos.x, c.y - localPos.y);
-      if (d < minDist) {
-        minDist = d;
-        target = t;
-      }
-    }
-    if (!target || minDist > this.hexSize) return null;
-    const center = this.project(target.pos.q, target.pos.r);
-    const dx = Math.abs(localPos.x - center.x);
-    const dy = Math.abs(localPos.y - center.y);
-    // Pointy-top hex bounds prevent hovering empty corners outside the battlefield.
-    if (dx > Math.sqrt(3) * this.hexSize / 2
-        || dy + dx / Math.sqrt(3) > this.hexSize) return null;
-    return target;
+    return pickBattlefieldTile(this.mission.map.all(), localPos, this.hexSize, pos => this.project(pos.q, pos.r));
   }
 
   private unitOnTileAxial(pos: { q: number; r: number }): Unit | null {
@@ -23104,218 +20599,6 @@ export class BattleScene extends Component {
       const bf = isFootUnit(b) ? 1 : 0;
       return af - bf;
     });
-  }
-
-  private collectUnitInspectStatusLines(u: Unit): string[] {
-    const parts: string[] = [];
-    if (isTwoHexUnit(u)) parts.push(t(u.stats.turretCell === 'rear' ? 'unit.twoHex.rearTurret' : 'unit.twoHex.frontTurret'));
-    if (u.mountedOnUnitId) {
-      const tank = this.allUnits().find(unit => unit.id === u.mountedOnUnitId);
-      if (tank) parts.push(t('tankRiding.status', { tank: unitDisplayName(tank.kind) }));
-    }
-    if (isTankUnit(u) && tankRiders(u, this.allUnits()).length > 0) parts.push(t('tankRiding.carrying'));
-    const tankLike = !isFootUnit(u);
-    if (u === this.mission?.sherman) {
-      if ((u.fireLevel ?? 0) > 0) {
-        parts.push(t('tileInspect.status.shermanFire', { n: u.fireLevel ?? 0 }));
-      }
-      if (u.turretDamaged) parts.push(t('tileInspect.status.turretDamaged'));
-      if (u.paralyzed) parts.push(t('tileInspect.status.paralyzed'));
-      if ((GameSession.gameMode === 'hardcore')) {
-        const radio = repairableComponentById('radio');
-        if (radio.isDamaged(u)) parts.push(t(radio.statusDamagedKey));
-      }
-      if (u.hidden) parts.push(t('tileInspect.status.hidden'));
-      if (this.hasSmokeAt(u.pos) || u.smoked) parts.push(t('tileInspect.status.smoked'));
-    } else if (tankLike) {
-      if (u.damaged) parts.push(t('tileInspect.status.enemyDamaged'));
-      if ((u.fireLevel ?? 0) > 0) parts.push(t('tileInspect.status.shermanFire', { n: u.fireLevel ?? 0 }));
-      if (u.turretDamaged) parts.push(t('tileInspect.status.turretDamaged'));
-      if (u.paralyzed) parts.push(t('tileInspect.status.paralyzed'));
-      if (u.radioDamaged) parts.push(t('tileInspect.status.radioDamaged'));
-      if (u.hidden) parts.push(t('tileInspect.status.hidden'));
-      if (this.hasSmokeAt(u.pos) || u.smoked) parts.push(t('tileInspect.status.smoked'));
-    } else {
-      if (u.hidden) parts.push(t('tileInspect.status.hidden'));
-      if (this.hasSmokeAt(u.pos) || u.smoked) parts.push(t('tileInspect.status.smoked'));
-    }
-    return parts;
-  }
-
-  /** 格子文字（不含最上行地形名——见左上角；不含单位——见下方面板） */
-  private buildTileInspectTerrainText(tile: Tile): string {
-    const blocks: string[] = [];
-    if (tile.railway) blocks.push(t('tileInspect.railway'));
-    if (this.mission?.map && tile.pos) {
-      const transitions = neighbors(tile.pos).map((pos, dir) => ({ adjacent: this.mission!.map.get(pos), dir }))
-        .filter(({ adjacent }) => adjacent && tileHeight(adjacent) !== tileHeight(tile));
-      if (tileHeight(tile) !== 0 || transitions.length) {
-        blocks.push(t('tileInspect.elevation', { height: tileHeight(tile) }));
-        if (transitions.some(({ adjacent, dir }) => isCliffEdge(tile, adjacent, dir))) blocks.push(t('tileInspect.cliff'));
-        if (transitions.some(({ adjacent, dir }) => !isCliffEdge(tile, adjacent, dir))) blocks.push(t('tileInspect.slope'));
-      }
-    }
-    if (tile.terrain === 'europe_beach') blocks.push(t(tile.crater ? 'tileInspect.crater' : 'tileInspect.europeBeach'));
-    if (tile.terrain === 'rocky') blocks.push(t('tileInspect.rockyCover'));
-    if (tile.terrain === 'forest') blocks.push(t('tileInspect.forestCover'));
-    if (tile.fortification) blocks.push(t('tileInspect.trenchCover'));
-    if (tile.fortification?.kind === 'gun_pit') blocks.push(t('tileInspect.gunPitRules'));
-    if (tile.steelHedgehogs) blocks.push(t('tileInspect.steelHedgehogs'));
-    const wireStates = Array.from({ length: 6 }, (_, dir) => this.mission?.map.barbedWireBetween(tile.pos, neighbor(tile.pos, dir as Direction)) || tile.barbedWire?.[dir] || 0);
-    if (wireStates.includes(1)) blocks.push(t('tileInspect.wireIntact'));
-    if (wireStates.includes(2)) blocks.push(t('tileInspect.wireDamaged'));
-    if (tile.seawalls?.some(Boolean) || neighbors(tile.pos).some((pos, dir) => this.mission?.map.get(pos)?.seawalls?.[(dir + 3) % 6])) blocks.push(t('tileInspect.seawall'));
-    if (this.hasBunkerAt(tile.pos)) {
-      const intact = this.allUnits().some(unit => isHeavyArtilleryUnit(unit) && !unit.destroyed
-        && unit.pos.q === tile.pos.q && unit.pos.r === tile.pos.r);
-      blocks.push(t(intact ? 'tileInspect.bunkerIntact' : 'tileInspect.bunkerWreck'));
-    }
-    if (tile.hasBuilding && !this.hasBunkerAt(tile.pos)) {
-      blocks.push(t('tileInspect.building'));
-    }
-    if (this.hasSmokeAt(tile.pos)) {
-      blocks.push(t('tileInspect.status.smoked'));
-    }
-    const infantryOnlyVisionBlocker = tile.terrain === 'forest' || tile.terrain === 'rocky';
-    const factions: readonly Faction[] = ['usa', 'soviet', 'german', 'japanese', 'neutral'];
-    const allUnitsImpassableNonVisionBlocker = !!this.mission
-      && factions.every(faction => !this.mission!.map.canUnitEnter(tile.pos, faction))
-      && !this.mission.map.lineOfSightBlockedByTile(tile);
-    if (infantryOnlyVisionBlocker) {
-      blocks.push(t('tileInspect.rules.infantryOnly'));
-      blocks.push(t('tileInspect.rules.blocksVision'));
-    } else if (allUnitsImpassableNonVisionBlocker) {
-      blocks.push(t('tileInspect.rules.impassable'));
-    }
-    if (tileHasBridge(tile)) {
-      blocks.push(t('tileInspect.rules.bridge', {
-        a: tile.bridgeEnds![0],
-        b: tile.bridgeEnds![1],
-      }));
-    }
-    if (this.tileInspectVisibleHedgeDirs(tile).some(Boolean)) {
-      blocks.push(t('tileInspect.hedges'));
-    }
-    if (this.tileInspectVisibleBreakwaterDirs(tile).some(Boolean)) {
-      blocks.push(t('tileInspect.breakwaters'));
-    }
-    if (tile.reinforceId != null) {
-      blocks.push(t('tileInspect.markerRid', { n: tile.reinforceId }));
-    }
-    if (tile.enemyStartId != null) {
-      blocks.push(t('tileInspect.markerEid', { n: tile.enemyStartId }));
-    }
-
-    // 不能供坦克使用的格子没有可实际使用的地形骰，只显示对应的通行与视野规则。
-    if (!infantryOnlyVisionBlocker && !allUnitsImpassableNonVisionBlocker) {
-      // 桥梁叠加（GDD §3.2）：水域+桥梁的骰子基数读取按公路；这里 tile 面板与实际掷骰一致。
-      const hardcoreDicePool = (GameSession.gameMode === 'hardcore');
-      const pool = hardcoreDicePool ? PLAYER_HARDCORE_DICE_POOL : PLAYER_DICE_POOL;
-      const b = pool.baseByPhaseTerrain;
-      const eff = effectiveDiceTerrain(tile);
-      const mv = b.movement[eff];
-      const at = b.attack[eff];
-      const ms = b.misc[eff];
-      const commanderBonusWithoutHatch = getGameModeConfig(GameSession.gameMode).commanderBonusWithoutOpenHatch;
-      if (hardcoreDicePool) {
-        if (mv !== 0) blocks.push(t('tileInspect.modifier.mobility', { n: mv > 0 ? `+${mv}` : mv }));
-        if (at !== 0) blocks.push(t('tileInspect.modifier.firepower', { n: at > 0 ? `+${at}` : at }));
-        if (ms !== 0) blocks.push(t('tileInspect.modifier.misc', { n: ms > 0 ? `+${ms}` : ms }));
-      } else {
-        blocks.push(t('tileInspect.diceRow.move', {
-          n: mv,
-          md: pool.moveMods.driver,
-          mc: pool.moveMods.codriver,
-          mh: pool.moveMods.hatch,
-        }));
-        blocks.push(t('tileInspect.diceRow.attack', {
-          n: at,
-          ag: pool.attackMods.gunner,
-          al: pool.attackMods.loader,
-          ah: pool.attackMods.hatch,
-        }));
-        blocks.push(t('tileInspect.diceRow.misc', {
-          n: ms,
-          xc: pool.miscMods.hatch,
-        }));
-      }
-    }
-
-    return blocks.join('\n\n');
-  }
-
-  /** 左栏多行文本，返回量得的高度（Cocos 需 updateRenderData 后高度才准） */
-  private makeTileScrollText(
-    parent: Node, x: number, topY: number, w: number, str: string, size: number,
-  ): { node: Node; h: number; label: Label } {
-    const n = new Node('T');
-    n.layer = this.node.layer;
-    n.addComponent(UITransform).setContentSize(w, 0);
-    const ut = n.getComponent(UITransform)!;
-    ut.setAnchorPoint(0, 1);
-    n.setPosition(x, topY, 0);
-    const l = n.addComponent(Label);
-    l.fontSize = size;
-    l.lineHeight = size + 4;
-    l.string = str;
-    l.color = new Color(220, 225, 230, 255);
-    l.horizontalAlign = HorizontalTextAlignment.LEFT;
-    l.verticalAlign = VerticalTextAlignment.TOP;
-    l.overflow = Label.Overflow.RESIZE_HEIGHT;
-    parent.addChild(n);
-    l.updateRenderData(true);
-    const h = Math.max(1, n.getComponent(UITransform)!.contentSize.height);
-    return { node: n, h, label: l };
-  }
-
-  private makeTileScrollSmallCaptions(
-    parent: Node, x0: number, topY: number, colW: number, strs: string[], size: number, gap: number,
-  ): { h: number } {
-    let hMax = 0;
-    for (let i = 0; i < strs.length; i++) {
-      const n = new Node('C');
-      n.layer = this.node.layer;
-      n.addComponent(UITransform).setContentSize(colW, 0);
-      n.getComponent(UITransform)!.setAnchorPoint(0, 1);
-      n.setPosition(x0 + i * (colW + gap), topY, 0);
-      const l = n.addComponent(Label);
-      l.fontSize = size;
-      l.lineHeight = size + 3;
-      l.string = strs[i]!;
-      l.color = new Color(185, 195, 210, 255);
-      l.horizontalAlign = HorizontalTextAlignment.CENTER;
-      l.verticalAlign = VerticalTextAlignment.TOP;
-      l.overflow = Label.Overflow.RESIZE_HEIGHT;
-      parent.addChild(n);
-      l.updateRenderData(true);
-      hMax = Math.max(hMax, n.getComponent(UITransform)!.contentSize.height);
-    }
-    return { h: hMax };
-  }
-
-  private makeTileScrollValueRow(
-    parent: Node, x0: number, topY: number, colW: number, vals: number[], size: number, gap: number,
-  ): { h: number } {
-    let hMax = 0;
-    for (let i = 0; i < vals.length; i++) {
-      const n = new Node('V');
-      n.layer = this.node.layer;
-      n.addComponent(UITransform).setContentSize(colW, 0);
-      n.getComponent(UITransform)!.setAnchorPoint(0, 1);
-      n.setPosition(x0 + i * (colW + gap), topY, 0);
-      const l = n.addComponent(Label);
-      l.fontSize = size;
-      l.lineHeight = size + 4;
-      l.string = String(vals[i]!);
-      l.color = new Color(250, 252, 255, 255);
-      l.horizontalAlign = HorizontalTextAlignment.CENTER;
-      l.verticalAlign = VerticalTextAlignment.TOP;
-      l.overflow = Label.Overflow.RESIZE_HEIGHT;
-      parent.addChild(n);
-      l.updateRenderData(true);
-      hMax = Math.max(hMax, n.getComponent(UITransform)!.contentSize.height);
-    }
-    return { h: hMax };
   }
 
   private assignCrewStatusIcon(sprite: Sprite, node: Node, slot: number): void {
@@ -23446,259 +20729,113 @@ export class BattleScene extends Component {
     return rowH;
   }
 
-  private fillTileInspectScrollContent(
-    content: Node, innerW: number, tile: Tile, padL: number,
-  ): { totalH: number; lowest: number } {
-    const pl = padL;
-    const pr = 8;
-    const imageColW = 132;
-    const imageGap = 18;
-    const textW = innerW - pl - pr - imageColW - imageGap;
-    const imageCX = -innerW / 2 + pl + imageColW * 0.5;
-    const x0 = -innerW / 2 + pl + imageColW + imageGap;
-    let y = -10;
-    let low = 0;
-    const mark = (top: number, h: number) => { low = Math.min(low, top - h); };
-    const gapL = 12;
-    // 地形/骰子
-    {
-      this.addTileInspectTilePreview(content, tile, imageCX, y, 38);
-      const { h } = this.makeTileScrollText(content, x0, y, textW, this.buildTileInspectTerrainText(tile), 16);
-      const blockH = Math.max(h, 114);
-      mark(y, blockH);
-      y = y - blockH - gapL;
-    }
-    // 分割线
-    {
-      const divH = 1;
-      const padDiv = 10;
-      const d = new Node('Div');
-      d.layer = this.node.layer;
-      d.addComponent(UITransform).setContentSize(textW, padDiv);
-      d.getComponent(UITransform)!.setAnchorPoint(0, 1);
-      d.setPosition(x0, y, 0);
-      const g = d.addComponent(Graphics);
-      g.lineWidth = 0;
-      g.fillColor = BATTLE_MODAL_DIVIDER;
-      g.rect(0, 0, textW, divH);
-      g.fill();
-      content.addChild(d);
-      mark(y, padDiv);
-      y = y - padDiv - 2;
-    }
-    // 单位区
-    if (!this.isHexVisible(tile.pos)) {
-      const { h } = this.makeTileScrollText(content, x0, y, textW, t('tileInspect.unitUnknown'), 16);
-      mark(y, h);
-      return { totalH: -low + 16, lowest: low };
-    }
-    const units = this.unitsOnTileAxial(tile.pos);
-    if (units.length === 0) {
-      const { h } = this.makeTileScrollText(content, x0, y, textW, t('tileInspect.noUnit'), 16);
-      mark(y, h);
-      return { totalH: -low + 16, lowest: low };
-    }
-    for (let i = 0; i < units.length; i++) {
-      const u = units[i];
-      const showEffectiveRange = getGameModeConfig(GameSession.gameMode).effectiveRangePenetration;
-      const showGunMantletArmor = getGameModeConfig(GameSession.gameMode).gunMantletArmor && isTankUnit(u);
-      const unitTopY = y;
-      this.addTileInspectUnitPreview(content, u, imageCX, unitTopY, 34);
-      const title = t('tileInspect.currentUnit', { name: t(`unit.name.${u.kind}`) });
-      const { h } = this.makeTileScrollText(content, x0, y, textW, title, 17);
-      y = y - h - 8;
-
-      if (isTankUnit(u) || isAntiTankGunUnit(u) || isHeavyArtilleryUnit(u)) {
-        const terrain = effectiveDiceTerrain(tile);
-        const modifier = (GameSession.gameMode === 'hardcore') ? PLAYER_HARDCORE_DICE_POOL.baseByPhaseTerrain.attack[terrain] : 0;
-        const base = u.stats.firepower ?? 2;
-        const playerHardcore = u === this.mission?.sherman && (GameSession.gameMode === 'hardcore');
-        const currentFirepower = playerHardcore ? actionDicePool({
-          subPhase: 'attack', terrain, hatchOpen: !!u.hatchOpen,
-          occupiedTerrains: unitOccupiedHexes(u).map(pos => effectiveDiceTerrain(this.mission!.map.get(pos))),
-          externalBonusForTerrain: currentTerrain => this.campaignUpgradesEnabled()
-            ? campaignUpgradeDiceBonus(this.campaignUpgradeIds, currentTerrain, 'attack') : 0,
-          crew: effectiveTankCrew(u), hardcore: true, firepower: base,
-          commanderBonusWithoutOpenHatch: getGameModeConfig(GameSession.gameMode).commanderBonusWithoutOpenHatch,
-          externalBonus: this.campaignUpgradesEnabled()
-            ? campaignUpgradeDiceBonus(this.campaignUpgradeIds, terrain, 'attack') : 0,
-        }) : (GameSession.gameMode === 'hardcore') && isTankUnit(u)
-          ? Math.min(...unitOccupiedHexes(u).map(pos => effectiveAIFirepower(u, effectiveDiceTerrain(this.mission!.map.get(pos)))))
-          : Math.max(0, base + modifier + nonPlayerTankFirepowerBonus(u));
-        const { h: fireH } = this.makeTileScrollText(content, x0, y, textW,
-          t(playerHardcore ? 'tileInspect.playerFirepower' : 'tileInspect.firepower', { base, value: currentFirepower }), 15);
-        y -= fireH + gapL;
+  private fillTileInspectScrollContent(content: Node, width: number, tile: Tile, padding: number): number {
+    const visible = this.isHexVisible(tile.pos);
+    const allUnits = visible ? this.allUnits().filter(unit => this.isUnitVisible(unit)) : [];
+    const gameMode = GameSession.gameMode;
+    const map = this.mission?.map;
+    const player = this.mission?.sherman;
+    const terrainText = buildTileInspectTerrainText(tile, {
+      map, gameMode, units: allUnits,
+      hasBunker: visible && this.hasBunkerAt(tile.pos),
+      hasSmoke: visible && this.hasSmokeAt(tile.pos),
+      hasHedges: tileInspectVisibleEdges(tile, map, 'hedges').some(Boolean),
+      hasBreakwaters: tileInspectVisibleEdges(tile, map, 'breakwaters').some(Boolean),
+    });
+    const units = visible ? this.unitsOnTileAxial(tile.pos).filter(unit => this.isUnitVisible(unit)) : [];
+    const unitRows = units.map(unit => {
+      const isPlayer = unit === player;
+      const stats = buildUnitInspectStats(unit, tile, {
+        map, gameMode, isPlayer,
+        campaignUpgrades: isPlayer && gameMode === 'hardcore' && this.campaignUpgradesEnabled()
+          ? this.campaignUpgradeIds : undefined,
+      });
+      const statuses = collectUnitInspectStatusLines(unit, {
+        units: allUnits, isPlayer, gameMode, hasSmoke: this.hasSmokeAt(unit.pos),
+      });
+      const notes: string[] = [];
+      if (isRidingInfantry(unit) && player && isSameSide(unit, player)) {
+        notes.push(t('tankRiding.hint'));
+        if (unit.mountedOnUnitId && !canDismountTank(unit, allUnits)) notes.push(t('tankRiding.dismountBlocked'));
       }
-      if (isHeavyArtilleryUnit(u) && (GameSession.gameMode === 'hardcore')) {
-        const { h: slitH } = this.makeTileScrollText(content, x0, y, textW,
-          t('tileInspect.bunkerSlit', { n: u.stats.shootingPortHitThreshold ?? 10 }), 15);
-        y -= slitH + gapL;
-      }
-      const crewRowH = this.addTileInspectCrewRow(content, u, x0, y);
-      if (crewRowH > 0) y = y - crewRowH - 8;
-
-      if (isFootUnit(u)) {
-        if (showEffectiveRange) {
-          const { h: rangeH } = this.makeTileScrollText(
-            content, x0, y, textW, t('tileInspect.effectiveRange', { n: u.stats.effectiveRange }), 15,
-          );
-          y = y - rangeH - gapL;
-        }
-      } else {
-        const st = u.stats;
-        const cols = 5 + (showGunMantletArmor ? 1 : 0) + (showEffectiveRange ? 1 : 0);
-        const gap = 4;
-        const colW = (textW - (cols - 1) * gap) / cols;
-        const heads = [t('tileInspect.colFront'), t('tileInspect.colFrontSide'), t('tileInspect.colRearSide'),
-          t('tileInspect.colRear'), t('tileInspect.colPen')];
-        const values = [st.armorFront, st.armorFrontSide, st.armorRearSide, st.armorRear, st.penetration];
-        if (showGunMantletArmor) {
-          heads.push(t('tileInspect.colGunMantlet'));
-          values.push(st.gunMantletArmor ?? 0);
-        }
-        if (showEffectiveRange) {
-          heads.push(t('tileInspect.colEffectiveRange'));
-          values.push(st.effectiveRange);
-        }
-        const th = this.makeTileScrollSmallCaptions(content, x0, y, colW, heads, 12, gap).h;
-        y = y - th - 6;
-        const { h: vh } = this.makeTileScrollValueRow(content, x0, y, colW, values, 17, gap);
-        y = y - vh - gapL;
-      }
-
-      const stLines = this.collectUnitInspectStatusLines(u);
-      if (stLines.length > 0) {
-        const { h: hs } = this.makeTileScrollText(
-          content, x0, y, textW,
-          t('tileInspect.currentStatus', { status: stLines.join(t('tileInspect.statusSep')) }), 16,
-        );
-        y = y - hs;
-      }
-      if (isRidingInfantry(u) && this.mission && isSameSide(u, this.mission.sherman)) {
-        y -= 10;
-        const { h: ridingHintH } = this.makeTileScrollText(content, x0, y, textW, t('tankRiding.hint'), 14);
-        y -= ridingHintH + 8;
-        if (u.mountedOnUnitId && !canDismountTank(u, this.allUnits())) {
-          const { h } = this.makeTileScrollText(content, x0, y, textW, t('tankRiding.dismountBlocked'), 14);
-          y -= h + 8;
-        }
-      }
-      const unitBlockH = Math.max(unitTopY - y, 92);
-      mark(unitTopY, unitBlockH);
-      y = unitTopY - unitBlockH;
-      if (i < units.length - 1) {
-        const divPad = 18;
-        const d = new Node('UnitDiv');
-        d.layer = this.node.layer;
-        d.addComponent(UITransform).setContentSize(textW, divPad);
-        d.getComponent(UITransform)!.setAnchorPoint(0, 1);
-        d.setPosition(x0, y - 8, 0);
-        const g = d.addComponent(Graphics);
-        g.lineWidth = 0;
-        g.fillColor = BATTLE_MODAL_DIVIDER;
-        g.rect(0, 0, textW, 1);
-        g.fill();
-        content.addChild(d);
-        mark(y - 8, divPad);
-        y = y - divPad - 2;
-      }
-    }
-    return { totalH: -low + 16, lowest: low };
+      return {
+        unit,
+        stats,
+        title: t('tileInspect.currentUnit', { name: unitDisplayName(unit.kind) }),
+        status: statuses.length ? t('tileInspect.currentStatus', { status: statuses.join(t('tileInspect.statusSep')) }) : undefined,
+        notes,
+      };
+    });
+    return renderTileInspectContent(content, width, padding, {
+      terrainText,
+      goals: this.mission?.data?.objective?.type === 'area' && !GameSession.isPvp && !tile.displayOnly
+        ? areaTileHints(this.mission, tile.pos, getLang() === 'en', u => visible && this.isUnitVisible(u))
+        : this.activeCampaignSegmentIndex === 0 && this.campaignRuntime?.junction
+          ? this.campaignRuntime.junction.routes.filter(r => !hexDistance(r.center, tile.pos)).map(r => {
+            const [title, rule] = routeBrief(r.id, getLang() === 'en');
+            return { title, rule, kind: 'evac' as const, slot: r.slot, bonus: !!r.slot };
+          }) : [],
+      units: unitRows.length ? unitRows : t(visible ? 'tileInspect.noUnit' : 'tileInspect.unitUnknown'),
+      paintTerrain: (parent, x, y) => this.addTileInspectTilePreview(parent, tile, x, y, 38),
+      paintUnit: (parent, unit, x, y) => this.addTileInspectUnitPreview(parent, unit, x, y, 34),
+      paintCrew: (parent, unit, x, y) => this.addTileInspectCrewRow(parent, unit, x, y),
+    });
   }
 
   /** 在模态小预览区绘制六角地形 + 林冠/建筑示意 */
   private paintTileInspectPreview(g: Graphics, tile: Tile, cx: number, cy: number, hexR: number, hasBakedGround = false) {
     const oldG = this.g;
     this.g = g;
-    const hasTerrainSprite = !!this.terrainSpriteFrameFor(tile.terrain, tile);
-    // Baked ground already includes the shoreline, shallows, roads and bridge.
-    // Only scenery/edge overlays belong above that exact map crop.
-    if (!hasBakedGround) {
-      if (!hasTerrainSprite) {
-        this.drawHexFill(cx, cy, hexR, tile.terrain === 'airstrip' ? TERRAIN_COLORS.clear : this.terrainColorFor(tile.terrain));
-        if (tile.terrain === 'field') this.drawFieldBrushOverlay(cx, cy, hexR, tile);
-      }
-      if (!hasTerrainSprite && tile.terrain !== 'deep_water') this.drawHexStroke(cx, cy, hexR);
-      if (tile.terrain === 'deep_water') this.drawDeepWaterOverlay(cx, cy, hexR, tile);
-      if (tile.terrain === 'water' && this.mission?.map) {
-        this.drawWaterBankOverlay(cx, cy, hexR, tile, this.mission.map);
-      }
-      if (tile.terrain === 'mud' && !hasTerrainSprite) this.drawMudOverlay(cx, cy, hexR, tile);
-      if (tile.terrain === 'road' && !hasTerrainSprite) this.drawRoadHexOverlay(cx, cy, hexR, tile);
-      if (tileHasBridge(tile) && !this.bridgeSurfaceSpriteInfo(tile)) {
-        this.drawBridgeOverlay(cx, cy, hexR, tile.bridgeEnds!);
-      }
-      if (tile.roads) {
-        if (tile.terrain === 'airstrip') this.drawAirstripOverlay(cx, cy, hexR, tile.roads, tile);
-        else if (tileHasBridge(tile) && this.bridgeSurfaceSpriteInfo(tile)) {
-          // Road surface is already composited into the bridge sprite.
-        } else if (tile.terrain !== 'road' && tile.terrain !== 'urban_road') {
-          this.drawRoadOverlay(cx, cy, hexR, tile.roads, tile);
-        } else if (!this.roadSurfaceSpriteInfo(tile)) {
-          this.drawRoadOverlay(cx, cy, hexR, tile.roads, tile);
+    try {
+      const hasTerrainSprite = !!this.terrainSpriteFrameFor(tile.terrain, tile);
+      // Baked ground already includes the shoreline, shallows, roads and bridge.
+      // Only scenery/edge overlays belong above that exact map crop.
+      if (!hasBakedGround) {
+        if (!hasTerrainSprite) {
+          this.drawHexFill(cx, cy, hexR, tile.terrain === 'airstrip' ? TERRAIN_COLORS.clear : this.terrainColorFor(tile.terrain));
+          if (tile.terrain === 'field') this.drawFieldBrushOverlay(cx, cy, hexR, tile);
+        }
+        if (!hasTerrainSprite && tile.terrain !== 'deep_water') this.drawHexStroke(cx, cy, hexR);
+        if (tile.terrain === 'deep_water') this.drawDeepWaterOverlay(cx, cy, hexR, tile);
+        if (tile.terrain === 'water' && this.mission?.map) {
+          this.drawWaterBankOverlay(cx, cy, hexR, tile, this.mission.map);
+        }
+        if (tile.terrain === 'mud' && !hasTerrainSprite) this.drawMudOverlay(cx, cy, hexR, tile);
+        if (tile.terrain === 'road' && !hasTerrainSprite) this.drawRoadHexOverlay(cx, cy, hexR, tile);
+        if (tileHasBridge(tile) && !this.bridgeSurfaceSpriteInfo(tile)) {
+          this.drawBridgeOverlay(cx, cy, hexR, tile.bridgeEnds!);
+        }
+        if (tile.roads) {
+          if (tile.terrain === 'airstrip') this.drawAirstripOverlay(cx, cy, hexR, tile.roads, tile);
+          else if (tileHasBridge(tile) && this.bridgeSurfaceSpriteInfo(tile)) {
+            // Road surface is already composited into the bridge sprite.
+          } else if (tile.terrain !== 'road' && tile.terrain !== 'urban_road') {
+            this.drawRoadOverlay(cx, cy, hexR, tile.roads, tile);
+          } else if (!this.roadSurfaceSpriteInfo(tile)) {
+            this.drawRoadOverlay(cx, cy, hexR, tile.roads, tile);
+          }
         }
       }
-    }
-    if (tile.hasBuilding) this.drawBuildingOverlay(cx, cy, hexR, tile);
-    drawBeachOverlays(this.g!, cx, cy, hexR, !!tile.crater, !!tile.steelHedgehogs);
-    const segments: SeawallSegment[] = [];
-    this.drawBeachTileEdges(cx, cy, hexR, tile, new Set<string>(), true, segments);
-    // Include adjoining cells' edges in junction detection without painting them.
-    for (let ax = 0; ax < 6; ax++) {
-      const pos = neighbor(tile.pos, ax as Direction), adjacent = this.mission?.map.get(pos);
-      if (!adjacent?.seawalls) continue;
-      const origin = this.project(tile.pos.q, tile.pos.r), c = this.project(pos.q, pos.r);
-      const ratio = hexR / this.hexSize;
-      for (let edge = 0; edge < 6; edge++) {
-        if (!adjacent.seawalls[edge]) continue;
-        const a = (-30 + 60 * HEDGE_DRAW_EDGE_BY_AXIAL[edge]) * Math.PI / 180;
-        const x = cx + (c.x-origin.x)*ratio, y = cy + (c.y-origin.y)*ratio;
-        segments.push([x+hexR*Math.cos(a), y+hexR*Math.sin(a), x+hexR*Math.cos(a+Math.PI/3), y+hexR*Math.sin(a+Math.PI/3)]);
-      }
-    }
-    drawSeawallJoints(this.g!, segments, hexR, {x:cx,y:cy});
-    if (tile.breakwaters) {
-      const usedKeys = new Set<string>();
-      for (let ax = 0; ax < 6; ax++) {
-        if (tile.breakwaters[ax]) {
-          this.drawBreakwaterEdge(cx, cy, hexR, HEDGE_DRAW_EDGE_BY_AXIAL[ax], tile.pos.q, tile.pos.r, usedKeys);
+      if (tile.hasBuilding) this.drawBuildingOverlay(cx, cy, hexR, tile);
+      drawBeachOverlays(this.g!, cx, cy, hexR, !!tile.crater, !!tile.steelHedgehogs);
+      const segments: SeawallSegment[] = [];
+      this.drawBeachTileEdges(cx, cy, hexR, tile, new Set<string>(), true, segments);
+      segments.push(...tileInspectNeighborSeawalls(
+        tile, this.mission?.map, { x: cx, y: cy }, hexR, this.hexSize, pos => this.project(pos.q, pos.r),
+      ));
+      drawSeawallJoints(this.g!, segments, hexR, {x:cx,y:cy});
+      if (tile.breakwaters) {
+        const usedKeys = new Set<string>();
+        for (let ax = 0; ax < 6; ax++) {
+          if (tile.breakwaters[ax]) {
+            this.drawBreakwaterEdge(cx, cy, hexR, HEDGE_DRAW_EDGE_BY_AXIAL[ax], tile.pos.q, tile.pos.r, usedKeys);
+          }
         }
       }
+      if (!hasBakedGround && !hasTerrainSprite && tile.terrain !== 'deep_water') this.drawHexStroke(cx, cy, hexR);
+    } finally {
+      this.g = oldG;
     }
-    if (!hasBakedGround && !hasTerrainSprite && tile.terrain !== 'deep_water') this.drawHexStroke(cx, cy, hexR);
-    this.g = oldG;
-  }
-
-  private tileInspectVisibleHedgeDirs(tile: Tile): boolean[] {
-    const map = this.mission?.map;
-    const dirs: boolean[] = [];
-    for (let ax = 0; ax < 6; ax++) {
-      if (tile.hedges?.[ax]) {
-        dirs[ax] = true;
-        continue;
-      }
-      const np = neighbor(tile.pos, ax as Direction);
-      const nt = map?.get(np);
-      const back = directionTo(np, tile.pos);
-      dirs[ax] = back !== null && !!nt?.hedges?.[back];
-    }
-    return dirs;
-  }
-
-  private tileInspectVisibleBreakwaterDirs(tile: Tile): boolean[] {
-    const map = this.mission?.map;
-    const dirs: boolean[] = [];
-    for (let ax = 0; ax < 6; ax++) {
-      if (tile.breakwaters?.[ax]) {
-        dirs[ax] = true;
-        continue;
-      }
-      const np = neighbor(tile.pos, ax as Direction);
-      const nt = map?.get(np);
-      const back = directionTo(np, tile.pos);
-      dirs[ax] = back !== null && !!nt?.breakwaters?.[back];
-    }
-    return dirs;
   }
 
   private addTileInspectForestSprites(parent: Node, cx: number, cy: number, size: number, tile: Tile) {
@@ -23738,7 +20875,7 @@ export class BattleScene extends Component {
   private addTileInspectHedgeSprites(parent: Node, cx: number, cy: number, size: number, tile: Tile) {
     const frames = this.activeTreeSpriteFrames().filter((sf): sf is SpriteFrame => !!sf);
     if (frames.length === 0) return;
-    const dirs = this.tileInspectVisibleHedgeDirs(tile);
+    const dirs = tileInspectVisibleEdges(tile, this.mission?.map, 'hedges');
     const usedKeys = new Set<string>();
     for (let ax = 0; ax < 6; ax++) {
       if (!dirs[ax]) continue;
@@ -23805,15 +20942,7 @@ export class BattleScene extends Component {
     if (tile.terrain === 'rocky') return; // addElevationPreview supplies the same terrace as the map.
     const sf = this.terrainSpriteFrameFor(tile.terrain, tile);
     if (!sf) return;
-    const n = new Node('TileInspectTerrainSprite');
-    n.layer = this.node.layer;
-    const ut = n.addComponent(UITransform);
-    const sp = n.addComponent(Sprite);
-    sp.spriteFrame = sf;
-    sp.sizeMode = Sprite.SizeMode.CUSTOM;
-    ut.setContentSize(hexR * Math.sqrt(3), hexR * 2);
-    n.setPosition(cx, cy, 0);
-    parent.addChild(n);
+    addTileInspectSpriteNode(parent, 'TileInspectTerrainSprite', sf, hexR * Math.sqrt(3), hexR * 2, cx, cy);
   }
 
   private roadSurfaceSpriteInfo(tile: Tile): { frame: SpriteFrame; rotationDegrees: number } | null {
@@ -23886,7 +21015,7 @@ export class BattleScene extends Component {
   private addTileInspectUrbanBuildingSprite(
     parent: Node, tile: Tile, cx: number, cy: number, hexR: number,
   ) {
-    if (this.hasBunkerAt(tile.pos)) return;
+    if (this.isHexVisible(tile.pos) && this.hasBunkerAt(tile.pos)) return;
     const path = urbanBuildingSpritePath(tile);
     const sf = path ? this.urbanOverlaySpriteFrames[path] : null;
     if (!sf) return;
@@ -23903,96 +21032,61 @@ export class BattleScene extends Component {
   }
 
   private addTileInspectTilePreview(parent: Node, tile: Tile, centerX: number, topY: number, hexR: number) {
-    const h = 114;
-    const layout = new Node('TilePreview');
-    layout.layer = this.node.layer;
-    layout.addComponent(UITransform).setContentSize(132, h);
-    layout.setPosition(centerX, topY - h * 0.5, 0);
-    parent.addChild(layout);
-
-    // Rotate only the artwork about its hex center; the caption keeps its layout.
-    const view = new Node('TilePreviewView');
-    view.layer = this.node.layer;
-    view.addComponent(UITransform).setContentSize(132, h);
-    view.setPosition(0, 24, 0);
-    view.angle = this.mission?.data?.cameraRotation === 90 ? 90 : 0;
-    layout.addChild(view);
-    const preview = new Node('TilePreviewContent');
-    preview.layer = this.node.layer;
-    preview.addComponent(UITransform).setContentSize(132, h);
-    preview.setPosition(0, -24, 0);
-    view.addChild(preview);
-
-    const hexCY = 24;
-    const hasBakedGround = !!this.continuousTerrain?.addTilePreview(preview, tile.pos.q, tile.pos.r, 0, hexCY, hexR);
-    if (!hasBakedGround) {
-      this.addTileInspectTerrainSprite(preview, tile, 0, hexCY, hexR);
-      this.addTileInspectBridgeSurfaceSprite(preview, tile, 0, hexCY, hexR);
-      this.addTileInspectRoadSurfaceSprite(preview, tile, 0, hexCY, hexR);
-    }
-    if (tile.pos && this.mission?.map?.all) {
-      addElevationPreview(preview, this.mission.map.all(), tile, this.urbanOverlaySpriteFrames,
-        0, hexCY, hexR, this.mission?.data?.cameraRotation ?? 0);
-    }
-    if (tile.fortification) {
-      const art = fortificationArtTransform(tile.fortification);
-      const frame = this.urbanOverlaySpriteFrames[art.surface];
-      if (frame) {
-        const node = new Node('InspectFortification');
-        node.layer = this.node.layer;
-        node.addComponent(UITransform).setContentSize(hexR * Math.sqrt(3), hexR * 2);
-        const sprite = node.addComponent(Sprite);
-        sprite.sizeMode = Sprite.SizeMode.CUSTOM;
-        sprite.spriteFrame = frame;
-        node.setPosition(0, hexCY, 0);
-        node.angle = art.rotationDegrees;
-        preview.addChild(node);
-      }
-    }
-    if (tile.railway) {
-      const art = railwayArtTransform(tile.railway, railwayHasCrossing(tile));
-      const frame = art && this.urbanOverlaySpriteFrames[art.surface];
-      if (frame) {
-        const node = new Node('InspectRailway');
-        node.layer = this.node.layer;
-        node.addComponent(UITransform).setContentSize(hexR * 2, hexR * 2);
-        const sprite = node.addComponent(Sprite);
-        sprite.sizeMode = Sprite.SizeMode.CUSTOM;
-        sprite.spriteFrame = frame;
-        node.setPosition(0, hexCY, 0);
-        node.angle = art!.rotationDegrees;
-        preview.addChild(node);
-      }
-    }
-    const overlay = new Node('TilePreviewOverlay');
-    overlay.layer = this.node.layer;
-    overlay.addComponent(UITransform).setContentSize(132, h);
-    preview.addChild(overlay);
-    const pvg = overlay.addComponent(Graphics);
-    this.paintTileInspectPreview(pvg, tile, 0, hexCY, hexR, hasBakedGround);
-    this.addTileInspectUrbanBuildingSprite(preview, tile, 0, hexCY, hexR);
-    if (tile.hasBuilding && !tile.urbanKind && !tile.terrain.startsWith('urban_') && this.ruralRoofFrame(0)) {
-      this.drawRuralBuildingSprites(0, hexCY, hexR, tile, preview);
-    }
-    this.addTileInspectForestSprites(preview, 0, hexCY, hexR, tile);
-    if (tile.terrain === 'trees') {
-      const layout = this.pacificTreeLayout(tile);
-      for (let i = 0; i < layout.length; i++) {
-        const variant = (Math.abs(tile.pos.q * 31 + tile.pos.r * 17) + i) % 4;
-        const frame = this.redesignObjectFrames[variant === 0 ? 'tree_palm' : `tree_palm_${variant + 1}`];
-        if (!frame) continue;
-        const [dx, dy, scale] = layout[i];
-        const n = new Node('TileInspectNaturalTerrain');
-        n.layer = this.node.layer;
-        const sp = n.addComponent(Sprite);
-        sp.spriteFrame = frame;
-        sp.sizeMode = Sprite.SizeMode.CUSTOM;
-        n.addComponent(UITransform).setContentSize(hexR * scale, hexR * scale * frame.rect.height / frame.rect.width);
-        n.setPosition(dx * hexR, hexCY + dy * hexR, 0);
-        preview.addChild(n);
-      }
-    }
-    this.addTileInspectHedgeSprites(preview, 0, hexCY, hexR, tile);
+    const rotation = this.mission?.data?.cameraRotation ?? 0;
+    const layout = mountTileInspectTerrainPreview(parent, centerX, topY, rotation, {
+      ground: (preview, hexCY) => {
+        const hasBakedGround = !!this.continuousTerrain?.addTilePreview(preview, tile.pos.q, tile.pos.r, 0, hexCY, hexR);
+        if (!hasBakedGround) {
+          this.addTileInspectTerrainSprite(preview, tile, 0, hexCY, hexR);
+          this.addTileInspectBridgeSurfaceSprite(preview, tile, 0, hexCY, hexR);
+          this.addTileInspectRoadSurfaceSprite(preview, tile, 0, hexCY, hexR);
+        }
+        return hasBakedGround;
+      },
+      structures: (preview, hexCY) => {
+        if (tile.pos && this.mission?.map?.all) {
+          addElevationPreview(preview, this.mission.map.all(), tile, this.urbanOverlaySpriteFrames,
+            0, hexCY, hexR, rotation);
+        }
+        if (tile.fortification) {
+          const art = fortificationArtTransform(tile.fortification);
+          const frame = this.urbanOverlaySpriteFrames[art.surface];
+          if (frame) {
+            addTileInspectSpriteNode(preview, 'InspectFortification', frame,
+              hexR * Math.sqrt(3), hexR * 2, 0, hexCY, art.rotationDegrees);
+          }
+        }
+        if (tile.railway) {
+          const art = railwayArtTransform(tile.railway, railwayHasCrossing(tile));
+          const frame = art && this.urbanOverlaySpriteFrames[art.surface];
+          if (frame) {
+            addTileInspectSpriteNode(preview, 'InspectRailway', frame, hexR * 2, hexR * 2, 0, hexCY, art!.rotationDegrees);
+          }
+        }
+      },
+      overlay: (graphics, hexCY, hasBakedGround) => {
+        this.paintTileInspectPreview(graphics, tile, 0, hexCY, hexR, hasBakedGround);
+      },
+      scenery: (preview, hexCY) => {
+        this.addTileInspectUrbanBuildingSprite(preview, tile, 0, hexCY, hexR);
+        if (tile.hasBuilding && !tile.urbanKind && !tile.terrain.startsWith('urban_') && this.ruralRoofFrame(0)) {
+          this.drawRuralBuildingSprites(0, hexCY, hexR, tile, preview);
+        }
+        this.addTileInspectForestSprites(preview, 0, hexCY, hexR, tile);
+        if (tile.terrain === 'trees') {
+          const layout = this.pacificTreeLayout(tile);
+          for (let i = 0; i < layout.length; i++) {
+            const variant = (Math.abs(tile.pos.q * 31 + tile.pos.r * 17) + i) % 4;
+            const frame = this.redesignObjectFrames[variant === 0 ? 'tree_palm' : `tree_palm_${variant + 1}`];
+            if (!frame) continue;
+            const [dx, dy, scale] = layout[i];
+            addTileInspectSpriteNode(preview, 'TileInspectNaturalTerrain', frame,
+              hexR * scale, hexR * scale * frame.rect.height / frame.rect.width, dx * hexR, hexCY + dy * hexR);
+          }
+        }
+        this.addTileInspectHedgeSprites(preview, 0, hexCY, hexR, tile);
+      },
+    });
 
     const baseTerrainName = tile.terrain === 'beach' && this.mission?.data.theater === 'europe'
       ? t('terrain.europe_shallow')
@@ -24010,99 +21104,6 @@ export class BattleScene extends Component {
     lab.verticalAlign = VerticalTextAlignment.CENTER;
   }
 
-  private addTileInspectSprite(
-    parent: Node,
-    sf: SpriteFrame,
-    dw: number,
-    dh: number,
-    fit: number,
-    x = 0,
-    y = 0,
-    angle = 0,
-  ) {
-    const n = new Node('TileInspectUnitSprite');
-    n.layer = this.node.layer;
-    const ut = n.addComponent(UITransform);
-    const sp = n.addComponent(Sprite);
-    sp.spriteFrame = sf;
-    sp.sizeMode = Sprite.SizeMode.CUSTOM;
-    const w = dw > 0 ? dw : sf.width;
-    const h = dh > 0 ? dh : sf.height;
-    const maxDim = Math.max(w, h) || 1;
-    ut.setContentSize((w / maxDim) * fit, (h / maxDim) * fit);
-    n.setPosition(x, y, 0);
-    n.angle = angle;
-    parent.addChild(n);
-  }
-
-  private addTileInspectCustomSprite(
-    parent: Node,
-    sf: SpriteFrame,
-    w: number,
-    h: number,
-    x: number,
-    y: number,
-    angle: number,
-    anchorX = 0.5,
-    anchorY = 0.5,
-  ) {
-    const n = new Node('TileInspectUnitSprite');
-    n.layer = this.node.layer;
-    const ut = n.addComponent(UITransform);
-    const sp = n.addComponent(Sprite);
-    sp.spriteFrame = sf;
-    sp.sizeMode = Sprite.SizeMode.CUSTOM;
-    ut.setContentSize(w, h);
-    ut.setAnchorPoint(anchorX, anchorY);
-    n.setPosition(x, y, 0);
-    n.angle = angle;
-    parent.addChild(n);
-  }
-
-  private tileInspectFacingAngle(u: Unit): number {
-    if (u.facing === null) return 180;
-    const edge = HEDGE_DRAW_EDGE_BY_AXIAL[u.facing];
-    const a = (60 * edge * Math.PI) / 180;
-    return (Math.atan2(Math.sin(a), Math.cos(a)) * 180) / Math.PI + 180;
-  }
-
-  private tileInspectForwardVec(u: Unit): { ux: number; uy: number } {
-    const a = ((this.tileInspectFacingAngle(u) - 180) * Math.PI) / 180;
-    return { ux: Math.cos(a), uy: Math.sin(a) };
-  }
-
-  private addTileInspectTopDownTankSprite(
-    parent: Node,
-    u: Unit,
-    sf: SpriteFrame,
-    displayW: number,
-    displayH: number,
-    hexR: number,
-    preserveAspectRatio = false,
-  ) {
-    const cfg = tankVisualConfigOf(u.kind);
-    const w = displayW > 0 ? displayW : sf.width;
-    const h = displayH > 0 ? displayH : sf.height;
-    const fit = hexR * 1.8 * cfg.fitScale;
-    const maxDim = Math.max(w, h) || 1;
-    const tw0 = (w / maxDim) * fit;
-    const th0 = (h / maxDim) * fit;
-    const k = preserveAspectRatio ? 1 : Math.sqrt(Math.max(1e-6, cfg.aspectRatioMul));
-    const body = this.tileInspectForwardVec(u);
-    const offsetUnit = hexR * Math.sqrt(3);
-    const f = cfg.offsetForward * offsetUnit;
-    const r = cfg.offsetRight * offsetUnit;
-    this.addTileInspectCustomSprite(
-      parent,
-      sf,
-      tw0 * k,
-      th0 / k,
-      f * body.ux + r * body.uy,
-      f * body.uy + r * (-body.ux),
-      this.tileInspectFacingAngle(u),
-    );
-  }
-
   private addTileInspectDestroyedTankSprite(
     parent: Node,
     u: Unit,
@@ -24114,570 +21115,214 @@ export class BattleScene extends Component {
     const w = displayW > 0 ? displayW : sf.width;
     const h = displayH > 0 ? displayH : sf.height;
     const size = this.destroyedTankDisplaySize(u.kind, w, h, hexR);
-    const body = this.tileInspectForwardVec(u);
+    const body = tileInspectForwardVec(u.facing);
     const offsetUnit = hexR * Math.sqrt(3);
     const offset = this.destroyedTankOffset(u.kind, offsetUnit);
     const f = offset.forward;
     const r = offset.right;
-    this.addTileInspectCustomSprite(
+    addTileInspectCustomSprite(
       parent,
       sf,
       size.w,
       size.h,
       f * body.ux + r * body.uy,
       f * body.uy + r * (-body.ux),
-      this.tileInspectFacingAngle(u),
+      tileInspectFacingAngle(u.facing),
     );
-  }
-
-  private addTileInspectSplitTank(
-    parent: Node,
-    u: Unit,
-    hexR: number,
-    hullFrame: SpriteFrame | null,
-    turretFrame: SpriteFrame | null,
-    cfg: SplitTankVisualConfig,
-    topTrim: { x: number; y: number; w: number; h: number },
-    turretTrim: { x: number; y: number; w: number; h: number },
-    pivot: { bodyX: number; bodyY: number; spriteX: number; spriteY: number },
-  ): boolean {
-    if (!hullFrame || !turretFrame) return false;
-    const body = this.tileInspectForwardVec(u);
-    const angle = this.tileInspectFacingAngle(u);
-    const fit = hexR * 1.8 * cfg.hullFitScale;
-    const scale = fit / (Math.max(topTrim.w, topTrim.h) || 1);
-    const offsetUnit = hexR * Math.sqrt(3);
-    const f = cfg.hullOffsetForward * offsetUnit;
-    const r = cfg.hullOffsetRight * offsetUnit;
-    const baseX = f * body.ux + r * body.uy;
-    const baseY = f * body.uy + r * (-body.ux);
-
-    this.addTileInspectCustomSprite(
-      parent,
-      hullFrame,
-      topTrim.w * scale,
-      topTrim.h * scale,
-      baseX,
-      baseY,
-      angle,
-    );
-
-    const turretScale = scale * cfg.turretScale;
-    const turretF = cfg.turretOffsetForward * offsetUnit;
-    const turretR = cfg.turretOffsetRight * offsetUnit;
-    const pivotLocalX = (pivot.bodyX - (topTrim.x + topTrim.w / 2)) * scale;
-    const pivotLocalY = ((topTrim.y + topTrim.h / 2) - pivot.bodyY) * scale;
-    const bodyAngle = Math.atan2(body.uy, body.ux) + Math.PI;
-    const cos = Math.cos(bodyAngle);
-    const sin = Math.sin(bodyAngle);
-    const anchorX = (pivot.spriteX - turretTrim.x) / turretTrim.w;
-    const anchorY = 1 - ((pivot.spriteY - turretTrim.y) / turretTrim.h);
-    this.addTileInspectCustomSprite(
-      parent,
-      turretFrame,
-      turretTrim.w * turretScale,
-      turretTrim.h * turretScale,
-      baseX + pivotLocalX * cos - pivotLocalY * sin,
-      baseY + pivotLocalX * sin + pivotLocalY * cos,
-      angle,
-      anchorX + turretF / (turretTrim.w * turretScale),
-      anchorY - turretR / (turretTrim.h * turretScale),
-    );
-    return true;
   }
 
   private paintTileInspectUnitPreview(parent: Node, u: Unit, hexR: number) {
     const g = parent.addComponent(Graphics);
     const oldG = this.g;
     this.g = g;
-    g.strokeColor = new Color(220, 225, 210, 75);
-    g.lineWidth = 2;
-    this.drawHexOutline(0, 0, hexR);
+    try {
+      g.strokeColor = new Color(220, 225, 210, 75);
+      g.lineWidth = 2;
+      this.drawHexOutline(0, 0, hexR);
 
-    if (isFootUnit(u)) {
-      const visualAngle = this.infantryVisualAngle(u);
-      if (u.kind === 'officer' && this.officerSpriteFrame) {
-        this.addTileInspectSprite(
-          parent,
-          this.officerSpriteFrame,
-          this.officerSpriteDim.dw,
-          this.officerSpriteDim.dh,
-          hexR * 1.06,
-          0,
-          0,
-          visualAngle,
-        );
-        this.g = oldG;
+      if (isFootUnit(u)) {
+        const visualAngle = this.infantryVisualAngle(u);
+        if (u.kind === 'officer' && this.officerSpriteFrame) {
+          addTileInspectFittedSprite(
+            parent,
+            this.officerSpriteFrame,
+            this.officerSpriteDim.dw,
+            this.officerSpriteDim.dh,
+            hexR * 1.06,
+            0,
+            0,
+            visualAngle,
+          );
+          return;
+        }
+        const infantryVisuals = this.infantryVisualsFor(u);
+        const allLoaded = infantryVisuals.frames.every((sf) => !!sf);
+        if (!allLoaded) {
+          const bodyR = hexR * 0.30;
+          const headR = hexR * 0.16;
+          g.fillColor = FACTION_COLORS[u.faction];
+          g.strokeColor = UNIT_BORDER;
+          g.lineWidth = 2;
+          g.circle(0, -bodyR * 0.15, bodyR);
+          g.fill(); g.stroke();
+          g.circle(0, hexR * 0.28, headR);
+          g.fill(); g.stroke();
+          return;
+        }
+        const ringR = hexR * 0.50 * 0.546;
+        const sin60 = Math.sqrt(3) / 2;
+        const offsets = trenchInfantryOffsets(this.mission?.map.get(u.pos), hexR) ?? [
+          { ox: 0, oy: ringR },
+          { ox: ringR * sin60, oy: -ringR * 0.5 },
+          { ox: -ringR * sin60, oy: -ringR * 0.5 },
+        ];
+        const spriteFit = hexR * 0.58;
+        for (let i = 0; i < BattleScene.INFANTRY_SPRITES_PER_UNIT; i++) {
+          const sf = infantryVisuals.frames[i];
+          if (!sf) continue;
+          const dim = infantryVisuals.dims[i];
+          const fit = spriteFit * infantryVisuals.scales[i];
+          addTileInspectFittedSprite(
+            parent,
+            sf,
+            dim.dw,
+            dim.dh,
+            fit,
+            offsets[i].ox,
+            offsets[i].oy,
+            visualAngle,
+          );
+        }
         return;
       }
-      const infantryVisuals = this.infantryVisualsFor(u);
-      const allLoaded = infantryVisuals.frames.every((sf) => !!sf);
-      if (!allLoaded) {
-        const bodyR = hexR * 0.30;
-        const headR = hexR * 0.16;
-        g.fillColor = FACTION_COLORS[u.faction];
-        g.strokeColor = UNIT_BORDER;
-        g.lineWidth = 2;
-        g.circle(0, -bodyR * 0.15, bodyR);
-        g.fill(); g.stroke();
-        g.circle(0, hexR * 0.28, headR);
-        g.fill(); g.stroke();
-        this.g = oldG;
+
+      const destroyedMeta = u.destroyed ? this.destroyedTankTopMetaFor(u) : null;
+      if (destroyedMeta?.sf) {
+        this.addTileInspectDestroyedTankSprite(parent, u, destroyedMeta.sf, destroyedMeta.dw, destroyedMeta.dh, hexR);
         return;
       }
-      const ringR = hexR * 0.50 * 0.546;
-      const sin60 = Math.sqrt(3) / 2;
-      const offsets = trenchInfantryOffsets(this.mission?.map.get(u.pos), hexR) ?? [
-        { ox: 0, oy: ringR },
-        { ox: ringR * sin60, oy: -ringR * 0.5 },
-        { ox: -ringR * sin60, oy: -ringR * 0.5 },
-      ];
-      const spriteFit = hexR * 0.58;
-      for (let i = 0; i < BattleScene.INFANTRY_SPRITES_PER_UNIT; i++) {
-        const sf = infantryVisuals.frames[i];
-        if (!sf) continue;
-        const dim = infantryVisuals.dims[i];
-        const fit = spriteFit * infantryVisuals.scales[i];
-        this.addTileInspectSprite(
-          parent,
-          sf,
-          dim.dw,
-          dim.dh,
-          fit,
-          offsets[i].ox,
-          offsets[i].oy,
-          visualAngle,
-        );
-      }
-      this.g = oldG;
-      return;
-    }
-
-    const destroyedMeta = u.destroyed ? this.destroyedTankTopMetaFor(u) : null;
-    if (destroyedMeta?.sf) {
-      this.addTileInspectDestroyedTankSprite(parent, u, destroyedMeta.sf, destroyedMeta.dw, destroyedMeta.dh, hexR);
-      this.g = oldG;
-      return;
-    }
-    if (isEnemyTopKind(u.kind)) {
-      if (isSplitTankKind(u.kind)) {
-        const assets = this.splitTankSpritesFor(u, u.kind);
-        if (this.addTileInspectSplitTank(
-          parent,
-          u,
-          hexR,
-          assets?.hull ?? null,
-          assets?.turret ?? null,
-          splitTankVisualConfigOf(u.kind),
-          splitTankGeometryConfigOf(u.kind).topTrim,
-          splitTankGeometryConfigOf(u.kind).turretTrim,
-          splitTankGeometryConfigOf(u.kind).pivot,
-        )) {
-          this.g = oldG;
+      if (isEnemyTopKind(u.kind)) {
+        if (isSplitTankKind(u.kind)) {
+          const assets = this.splitTankSpritesFor(u, u.kind);
+          if (addTileInspectSplitTank(
+            parent,
+            u,
+            hexR,
+            assets?.hull ?? null,
+            assets?.turret ?? null,
+            splitTankVisualConfigOf(u.kind),
+            splitTankGeometryConfigOf(u.kind),
+          )) {
+            return;
+          }
+        }
+        if (u.kind === 'sherman' && this.shermanTopSpriteFrame) {
+          addTileInspectTopDownTankSprite(parent, u, this.shermanTopSpriteFrame, this.shermanSpriteDisplayW, this.shermanSpriteDisplayH, hexR);
+          return;
+        }
+        const meta = this.tankTopMetaFor(u);
+        if (meta?.sf) {
+          addTileInspectTopDownTankSprite(parent, u, meta.sf, meta.dw, meta.dh, hexR);
           return;
         }
       }
-      if (u.kind === 'sherman' && this.shermanTopSpriteFrame) {
-        this.addTileInspectTopDownTankSprite(parent, u, this.shermanTopSpriteFrame, this.shermanSpriteDisplayW, this.shermanSpriteDisplayH, hexR);
-        this.g = oldG;
-        return;
-      }
-      const meta = this.tankTopMetaFor(u);
-      if (meta?.sf) {
-        this.addTileInspectTopDownTankSprite(parent, u, meta.sf, meta.dw, meta.dh, hexR);
-        this.g = oldG;
-        return;
-      }
-    }
 
-    g.fillColor = FACTION_COLORS[u.faction];
-    g.strokeColor = UNIT_BORDER;
-    g.lineWidth = 2;
-    g.circle(0, 0, hexR * 0.5);
-    g.fill();
-    g.stroke();
-    this.g = oldG;
+      g.fillColor = FACTION_COLORS[u.faction];
+      g.strokeColor = UNIT_BORDER;
+      g.lineWidth = 2;
+      g.circle(0, 0, hexR * 0.5);
+      g.fill();
+      g.stroke();
+    } finally {
+      this.g = oldG;
+    }
   }
 
   private addTileInspectUnitPreview(parent: Node, u: Unit, centerX: number, topY: number, hexR: number) {
-    const h = 92;
-    const unitPreview = new Node('UnitPreview');
-    unitPreview.layer = this.node.layer;
-    unitPreview.addComponent(UITransform).setContentSize(116, h);
-    unitPreview.setPosition(centerX, topY - h * 0.5, 0);
-    unitPreview.angle = this.mission?.data?.cameraRotation === 90 ? 90 : 0;
-    parent.addChild(unitPreview);
+    const unitPreview = mountTileInspectUnitPreview(parent, centerX, topY, this.mission?.data?.cameraRotation ?? 0);
     this.paintTileInspectUnitPreview(unitPreview, u, hexR);
   }
 
-  private syncTileInspectVBar() {
-    const v = this.tileInspectVBar;
-    const sv = this.tileInspectScroll;
-    if (!v || !v.g?.node?.isValid || !sv?.isValid) return;
-    const content = sv.content;
-    if (!content?.isValid) return;
-    const ch = Math.max(1, content.getComponent(UITransform)!.contentSize.height);
-    const { g, viewH, trackH } = v;
-    g.clear();
-    g.lineWidth = 0;
-    const ty = -trackH * 0.5;
-    // 底轨（在 vbar 节点内垂直居中）
-    g.fillColor = new Color(64, 72, 86, 255);
-    g.roundRect(-3, ty, 6, trackH, 2);
-    g.fill();
-    const maxO = Math.max(0, sv.getMaxScrollOffset().y);
-    if (maxO < 0.5) {
-      g.fillColor = new Color(160, 168, 180, 255);
-      g.roundRect(-3, ty, 6, trackH, 2);
-      g.fill();
-      return;
-    }
-    const cur = Math.max(0, sv.getScrollOffset().y);
-    const ratio = maxO < 0.5 ? 0 : Math.max(0, Math.min(1, cur / maxO));
-    const th = Math.max(22, Math.min(trackH, (viewH / ch) * trackH));
-    const tTop = ty + (1 - ratio) * (trackH - th);
-    g.fillColor = new Color(190, 198, 210, 255);
-    g.roundRect(-3, tTop, 6, th, 2);
-    g.fill();
-  }
-
   private openTileInspectModal(tile: Tile) {
-    syncTankRiders(this.allUnits());
+    this.openBattleInspection(t('tileInspect.title'),
+      (content, width, padding) => this.fillTileInspectScrollContent(content, width, tile, padding));
+  }
+
+  private openBattleInspection(title: string, paintContent: (content: Node, width: number, padding: number) => number) {
     this.closeTileInspectModal();
-    const panelW = 600;
-    const maxPanelH = 520;
-    const panelChromeH = 88;
-    const contentTopInset = 14;
-    const scrollBarGutterW = 10;
-    const marginX = 12;
-    const rightAreaW = panelW - 2 * marginX - 8;
-    const maxScrollH = maxPanelH - panelChromeH;
-    const root = new Node('TileInspectModal');
-    root.layer = this.node.layer;
-    root.addComponent(UITransform).setContentSize(CANVAS_W, CANVAS_H);
-    root.setPosition(0, 0, 0);
-    this.node.addChild(root);
-    root.setSiblingIndex(this.node.children.length - 1);
+    const { root, updateScrollIndicator } = createTileInspectPanel(this.node, {
+      canvas: { width: CANVAS_W, height: CANVAS_H },
+      rootScale: UI_ROOT_SCALE,
+      titleText: title,
+      panelColor: DICE_EVENT_PANEL_BG,
+      paintContent,
+      onClose: () => this.closeTileInspectModal(),
+    });
     this.tileInspectModalRoot = root;
-
-    // 先按无滚动条的完整宽度测量内容。内容超过最大视口时，再为滚动条留出宽度并复测；
-    // 这样短内容不会被固定的最小高度撑开，也不会出现无意义的纵向滚动。
-    let viewW = rightAreaW;
-    let innerW = viewW - 6;
-    const contentN = new Node('content');
-    contentN.layer = this.node.layer;
-    const cut = contentN.addComponent(UITransform);
-    cut.setAnchorPoint(0.5, 1);
-    cut.setContentSize(innerW, 1);
-    // Label 进入活动节点树后再 updateRenderData，才能同步得到可靠的 RESIZE_HEIGHT 高度。
-    root.addChild(contentN);
-    let { totalH: contentH } = this.fillTileInspectScrollContent(contentN, innerW, tile, 8);
-    let needsVerticalScroll = contentTopInset + contentH > maxScrollH;
-    if (needsVerticalScroll) {
-      viewW -= scrollBarGutterW;
-      innerW = viewW - 6;
-      contentN.removeAllChildren();
-      ({ totalH: contentH } = this.fillTileInspectScrollContent(contentN, innerW, tile, 8));
-    }
-    const scrollH = Math.min(maxScrollH, contentTopInset + contentH);
-    const panelH = panelChromeH + scrollH;
-    cut.setContentSize(innerW, contentH);
-
-    const contentTopY = panelH / 2 - 64;
-    const contentBottomY = -panelH / 2 + 24;
-
-    const { node: backdrop } = createAdaptiveFullscreenMask(
-      root,
-      'Backdrop',
-      MODAL_BACKDROP,
-      UI_ROOT_SCALE,
-    );
-    backdrop.on(Node.EventType.TOUCH_END, (e: EventTouch) => {
-      this.closeTileInspectModal();
-      e.propagationStopped = true;
-    }, this);
-
-    const panel = new Node('Panel');
-    panel.layer = this.node.layer;
-    panel.addComponent(UITransform).setContentSize(panelW, panelH);
-    const pgg = panel.addComponent(Graphics);
-    pgg.fillColor = TILE_INSPECT_PANEL_BG;
-    pgg.strokeColor = MODAL_PANEL_BORDER;
-    pgg.lineWidth = 2;
-    pgg.rect(-panelW / 2, -panelH / 2, panelW, panelH);
-    pgg.fill();
-    pgg.stroke();
-    pgg.strokeColor = BATTLE_MODAL_DIVIDER;
-    pgg.lineWidth = 1;
-    pgg.moveTo(-panelW / 2 + 24, panelH / 2 - 56);
-    pgg.lineTo(panelW / 2 - 24, panelH / 2 - 56);
-    pgg.stroke();
-    panel.on(Node.EventType.TOUCH_END, (e: EventTouch) => { e.propagationStopped = true; }, this);
-    panel.on(Node.EventType.TOUCH_START, (e: EventTouch) => { e.propagationStopped = true; }, this);
-    root.addChild(panel);
-
-    const titleLab = this.makeBattleModalLabel(panel, t('tileInspect.title'),
-      0, panelH / 2 - 36, panelW - 100, 36, 26, STATUS_TITLE_COLOR);
-    titleLab.enableOutline = true;
-    titleLab.outlineColor = BATTLE_MODAL_TEXT_OUTLINE;
-    titleLab.outlineWidth = 2;
-
-    const closeBtnTop = this.makeBattleRectButton(
-      panel, panelW / 2 - 28, panelH / 2 - 28, 36, 36,
-      MODAL_CLOSE_BG, () => this.closeTileInspectModal(),
-    );
-    const closeLabTop = this.makeBattleModalLabel(closeBtnTop.node, '✕', 0, 0, 36, 36, 22, HUD_TEXT_COLOR);
-    this.mirrorBattleModalButtonLabel(closeLabTop, () => this.closeTileInspectModal());
-
-    // 右侧可滚动区 + 纵轴指示条
-    const scrollN = new Node('TileInspectScroll');
-    scrollN.layer = this.node.layer;
-    scrollN.addComponent(UITransform).setContentSize(rightAreaW, scrollH);
-    const rightBlockLeft = -panelW * 0.5 + marginX;
-    const rightBlockRight = panelW * 0.5 - marginX;
-    const scx = (rightBlockLeft + rightBlockRight) * 0.5;
-    const scy = (contentTopY + contentBottomY) * 0.5;
-    scrollN.setPosition(scx, scy, 0);
-    panel.addChild(scrollN);
-    const sv = scrollN.addComponent(ScrollView);
-    sv.vertical = needsVerticalScroll;
-    sv.horizontal = false;
-    sv.inertia = true;
-    sv.brake = 0.5;
-    sv.bounceDuration = 0.18;
-    sv.verticalScrollBar = null;
-    sv.horizontalScrollBar = null;
-
-    const viewN = new Node('view');
-    viewN.layer = this.node.layer;
-    viewN.addComponent(Mask);
-    const vut = viewN.addComponent(UITransform);
-    vut.setContentSize(viewW, scrollH);
-    viewN.setPosition(needsVerticalScroll ? -scrollBarGutterW / 2 : 0, 0, 0);
-    scrollN.addChild(viewN);
-    contentN.setPosition(0, scrollH * 0.5 - contentTopInset, 0);
-    viewN.addChild(contentN);
-
-    // Cocos 3.8+：view 为只读 getter（= content.parent 的 UITransform），禁止赋值；只设 content 即可。
-    sv.content = contentN;
-    this.tileInspectScroll = sv;
-    sv.scrollToTop(0);
-    if (needsVerticalScroll) {
-      // 滚动条挂在 panel 上、对齐右侧内边距，避免作为 ScrollView 子节点时被引擎改位导致「飞到屏边」
-      const vbarWpix = 6;
-      // 视口右缘在 panel 空间：scrollN 中心 + view 左偏 + 半宽（勿用 rightBlockRight，否则会偏到面板外边线）
-      const viewportRightPanel = scx - scrollBarGutterW * 0.5 + viewW * 0.5;
-      const vbarCenterX = viewportRightPanel + vbarWpix * 0.5;
-      const vbarN = new Node('VBar');
-      vbarN.layer = this.node.layer;
-      vbarN.addComponent(UITransform).setContentSize(vbarWpix, scrollH);
-      vbarN.setPosition(vbarCenterX, scy, 0);
-      const vG = vbarN.addComponent(Graphics);
-      panel.addChild(vbarN);
-      this.tileInspectVBar = { g: vG, viewH: scrollH, trackH: Math.max(8, scrollH - 6) };
-      this.onTileInspectBarFrame = () => { this.syncTileInspectVBar(); };
-      this.schedule(this.onTileInspectBarFrame, 0);
-      this.syncTileInspectVBar();
+    if (updateScrollIndicator) {
+      this.onTileInspectBarFrame = updateScrollIndicator;
+      this.schedule(updateScrollIndicator, 0);
+      updateScrollIndicator();
     }
   }
 
-  /** 全屏遮罩 + 居中面板 + 标题 + ✕（与 MainMenuScene.openModal 同构） */
-  private openBattleModal(titleText: string, panelW: number, panelH: number): {
-    panel: Node;
-    contentY: number;
-  } {
-    this.setCombatLogExpanded(false);
-    const root = new Node('BattleModal');
-    root.layer = this.node.layer;
-    root.addComponent(UITransform).setContentSize(CANVAS_W, CANVAS_H);
-    root.setPosition(0, 0, 0);
-    this.node.addChild(root);
-
-    const { node: backdrop } = createAdaptiveFullscreenMask(
-      root,
-      'Backdrop',
-      MODAL_BACKDROP,
-      UI_ROOT_SCALE,
+  private openBattleModal(titleText: string, panelW: number, panelH: number, onDismiss?: () => void) {
+    const { root, panel, contentY } = createBattleModal(
+      this.node, titleText, panelW, panelH, { width: CANVAS_W, height: CANVAS_H }, UI_ROOT_SCALE,
+      onDismiss ?? (() => this.closeBattleModal()),
     );
-    backdrop.on(Node.EventType.TOUCH_END, (e: EventTouch) => {
-      this.closeBattleModal();
-      e.propagationStopped = true;
-    }, this);
-
-    const panel = new Node('Panel');
-    panel.layer = this.node.layer;
-    panel.addComponent(UITransform).setContentSize(panelW, panelH);
-    const pg = panel.addComponent(Graphics);
-    drawFieldPanel(pg, panelW, panelH, MODAL_PANEL_BG, MODAL_PANEL_BORDER, BATTLE_MODAL_DIVIDER);
-    pg.strokeColor = BATTLE_MODAL_DIVIDER;
-    pg.lineWidth = 1;
-    pg.moveTo(-panelW / 2 + 30, panelH / 2 - 64);
-    pg.lineTo( panelW / 2 - 30, panelH / 2 - 64);
-    pg.stroke();
-    panel.on(Node.EventType.TOUCH_END, (e: EventTouch) => { e.propagationStopped = true; }, this);
-    panel.on(Node.EventType.TOUCH_START, (e: EventTouch) => { e.propagationStopped = true; }, this);
-    root.addChild(panel);
-
-    const titleY = panelH / 2 - 36;
-    const titleLab = this.makeBattleModalLabel(panel, titleText,
-      0, titleY, panelW - 100, 36, 28, STATUS_TITLE_COLOR);
-    titleLab.enableOutline = true;
-    titleLab.outlineColor = BATTLE_MODAL_TEXT_OUTLINE;
-    titleLab.outlineWidth = 2;
-
-    const closeBtn = this.makeBattleRectButton(
-      panel, panelW / 2 - 28, panelH / 2 - 28, 36, 36,
-      MODAL_CLOSE_BG, () => this.closeBattleModal(),
-    );
-    const closeLab = this.makeBattleModalLabel(closeBtn.node, '✕', 0, 0, 36, 36, 22, HUD_TEXT_COLOR);
-    this.mirrorBattleModalButtonLabel(closeLab, () => this.closeBattleModal());
-
     this.battleModalRoot = root;
-    return { panel, contentY: panelH / 2 - 80 };
+    return { panel, contentY };
   }
 
-  /** 用实际字体排版结果测量弹窗文案，避免按字符数估算造成中英文尺寸不准。 */
-  private measureBattleModalText(
-    text: string,
-    fontSize: number,
-    lineHeight: number,
-    wrapWidth?: number,
-  ): { width: number; height: number } {
-    const node = new Node('BattleModalTextMeasure');
-    node.layer = this.node.layer;
-    const transform = node.addComponent(UITransform);
-    transform.setContentSize(wrapWidth ?? 1, 1);
-    const label = node.addComponent(Label);
-    label.fontSize = fontSize;
-    label.lineHeight = lineHeight;
-    label.string = text;
-    label.enableWrapText = wrapWidth !== undefined;
-    label.overflow = wrapWidth === undefined ? Label.Overflow.NONE : Label.Overflow.RESIZE_HEIGHT;
-    this.node.addChild(node);
-    label.updateRenderData(true);
-    const size = transform.contentSize;
-    const result = { width: size.width, height: size.height };
-    node.destroy();
-    return result;
+  private measureBattleModalText(text: string, fontSize: number, lineHeight: number, wrapWidth?: number) {
+    return measureBattleModalText(this.node, text, fontSize, lineHeight, wrapWidth);
   }
 
   /** 查阅本关 `turn_end_events` 表：主骰点之和区间 → 效果类型（不参与掷骰） */
   private openTurnEndEventsReference() {
     this.closeTileInspectModal();
     this.closeBattleModal();
-    const mid = this.currentTurnEndMissionId();
-    const theater = this.mission?.data.theater;
-    const rows = this.turnEndEventProvider.rows(mid);
-    const titleText = t('battle.turnEndList.title');
-    let bodyText = rows.length === 0
-      ? t('battle.turnEndList.empty')
-      : rows
-        .map((r) => {
-          const range = r.sumMin === r.sumMax ? String(r.sumMin) : `${r.sumMin}–${r.sumMax}`;
-          return t('battle.turnEndList.line', {
-            range,
-            effect: t(turnEndListEffectKey(r.effectType, theater)),
-          });
-        })
-        .join('\n');
-    const roundConfig = (this.campaignRuntime?.segmentMissionData[this.activeCampaignSegmentIndex] ?? this.mission?.data)?.roundEvents ?? [];
-    if (roundConfig.length) bodyText += '\n\n' + t('roundEvent.title') + '\n' + roundConfig.map(event => t('roundEvent.reference', {
-      turns: event.turns == null || event.turns === 'every' ? t('roundEvent.every') : event.turns.join('、'),
-      effect: t(turnEndListEffectKey(event.effectType, theater)),
-      side: t(event.reinforcementSide === 'enemy' ? 'roundEvent.enemy' : 'roundEvent.friendly'),
-    })).join('\n');
-    const bodyNatural = this.measureBattleModalText(bodyText, 18, 26);
-    const titleNatural = this.measureBattleModalText(titleText, 28, 36);
-    const panelW = Math.min(
-      CANVAS_W - 64,
-      Math.max(360, Math.ceil(bodyNatural.width + 56), Math.ceil(titleNatural.width + 112)),
+    const rows = this.turnEndEventProvider.rows(this.currentTurnEndMissionId());
+    const missionData = this.campaignRuntime?.segmentMissionData[this.activeCampaignSegmentIndex] ?? this.mission?.data;
+    const text = turnEndReferenceText(rows, missionData?.roundEvents ?? [], this.mission?.data.theater, t);
+    showTurnEndReferencePanel(
+      text, { width: CANVAS_W, height: CANVAS_H },
+      (value, font, line, wrap) => this.measureBattleModalText(value, font, line, wrap),
+      (title, width, height) => this.openBattleModal(title, width, height),
     );
-    const textBlockW = panelW - 56;
-    const bodyMeasured = this.measureBattleModalText(bodyText, 18, 26, textBlockW);
-    const panelH = Math.min(CANVAS_H - 48, Math.max(150, Math.ceil(bodyMeasured.height + 116)));
-    const { panel, contentY } = this.openBattleModal(titleText, panelW, panelH);
-
-    const bodyN = new Node('TurnEndListBody');
-    bodyN.layer = this.node.layer;
-    panel.addChild(bodyN);
-    const bodyUt = bodyN.addComponent(UITransform);
-    bodyUt.setAnchorPoint(0.5, 1);
-    bodyUt.setContentSize(textBlockW, 1);
-    const bodyL = bodyN.addComponent(Label);
-    bodyL.fontSize = 18;
-    bodyL.lineHeight = 26;
-    bodyL.color = new Color(220, 225, 230, 255);
-    bodyL.overflow = Label.Overflow.RESIZE_HEIGHT;
-    bodyL.horizontalAlign = HorizontalTextAlignment.LEFT;
-    bodyL.verticalAlign = VerticalTextAlignment.TOP;
-    bodyL.string = bodyText;
-    bodyN.setPosition(0, contentY - 8);
   }
 
   private openBattleSettings() {
     this.closeTileInspectModal();
     this.closeBattleModal();
-    const panelW = 480;
-    const panelH = 520;
-    const { panel, contentY } = this.openBattleModal(t('battle.settings.title'), panelW, panelH);
-    const halfW = panelW / 2;
-
-    const bgmRowY = contentY - 28;
-    this.makeBattleModalLabel(panel, t('menu.settings.bgmVolume'),
-      -halfW + 80, bgmRowY, 100, 28, 20, HUD_TEXT_COLOR);
-    const state = MenuProgress.load();
-    const bgmTrack = this.buildBattleVolumeSlider(panel, 40, bgmRowY, 220, state.bgmVolume, (vol) => {
-      MenuProgress.setBgmVolume(vol);
-      onMenuVolumesChanged();
-      if (this.battleSettingsRefs?.bgmLabel) this.battleSettingsRefs.bgmLabel.string = `${vol}%`;
-      this.syncProfileToServer();
+    const panelWidth = 480;
+    const { panel, contentY } = this.openBattleModal(t('battle.settings.title'), panelWidth, 520);
+    const { bgmVolume, sfxVolume } = MenuProgress.load();
+    mountBattleSettings(panel, contentY, panelWidth, {
+      bgmVolume, sfxVolume, lang: getLang(),
+      fastAI: GameSession.isPvp ? undefined : this.fastAI,
+      onSpeedChange: fast => {
+        if (this.fastAI === fast) return;
+        this.fastAI = fast;
+        if (this.playtest?.wait) this.playtest.wait.data.speed = 'mixed';
+        try { localStorage.setItem(profileStorageKey('lone_sherman_fast_ai'), fast ? '1' : '0'); }
+        catch { /* Session-only preference when storage is disabled. */ }
+      },
+      textColor: HUD_TEXT_COLOR,
+      thumbOutline: BATTLE_MODAL_TEXT_OUTLINE,
+      makeLabel: this.makeBattleModalLabel.bind(this),
+      makeButton: this.makeBattleRectButton.bind(this),
+      mirrorLabel: this.mirrorBattleModalButtonLabel.bind(this),
+      onVolumeChange: (channel, volume) => {
+        if (channel === 'bgm') MenuProgress.setBgmVolume(volume);
+        else MenuProgress.setSfxVolume(volume);
+        onMenuVolumesChanged();
+        this.syncProfileToServer();
+      },
+      onLanguageChange: lang => this.switchBattleLang(lang),
+      onExit: () => this.exitLevel(),
     });
-    const bgmLabel = this.makeBattleModalLabel(panel, `${state.bgmVolume}%`,
-      200, bgmRowY, 60, 28, 20, HUD_TEXT_COLOR);
-
-    const sfxRowY = contentY - 88;
-    this.makeBattleModalLabel(panel, t('menu.settings.sfxVolume'),
-      -halfW + 80, sfxRowY, 100, 28, 20, HUD_TEXT_COLOR);
-    const sfxTrack = this.buildBattleVolumeSlider(panel, 40, sfxRowY, 220, state.sfxVolume, (vol) => {
-      MenuProgress.setSfxVolume(vol);
-      onMenuVolumesChanged();
-      if (this.battleSettingsRefs?.sfxLabel) this.battleSettingsRefs.sfxLabel.string = `${vol}%`;
-      this.syncProfileToServer();
-    });
-    const sfxLabel = this.makeBattleModalLabel(panel, `${state.sfxVolume}%`,
-      200, sfxRowY, 60, 28, 20, HUD_TEXT_COLOR);
-
-    const langRowY = contentY - 152;
-    this.makeBattleModalLabel(panel, t('menu.settings.lang'),
-      -halfW + 80, langRowY, 80, 28, 20, HUD_TEXT_COLOR);
-    const curLang = getLang();
-    const zhBtn = this.makeBattleRectButton(panel, 10, langRowY, 100, 40, LANG_BTN_IDLE,
-      () => this.switchBattleLang('zh'));
-    const zhLab = this.makeBattleModalLabel(zhBtn.node, t('menu.settings.langZh'), 0, 0, 100, 40, 18, HUD_TEXT_COLOR);
-    this.mirrorBattleModalButtonLabel(zhLab, () => this.switchBattleLang('zh'));
-    const enBtn = this.makeBattleRectButton(panel, 130, langRowY, 100, 40, LANG_BTN_IDLE,
-      () => this.switchBattleLang('en'));
-    const enLab = this.makeBattleModalLabel(enBtn.node, t('menu.settings.langEn'), 0, 0, 100, 40, 18, HUD_TEXT_COLOR);
-    this.mirrorBattleModalButtonLabel(enLab, () => this.switchBattleLang('en'));
-
-    this.battleSettingsRefs = {
-      bgmFill: bgmTrack.fill,
-      bgmThumb: bgmTrack.thumb,
-      bgmLabel,
-      sfxFill: sfxTrack.fill,
-      sfxThumb: sfxTrack.thumb,
-      sfxLabel,
-      langZhBtn: zhBtn,
-      langEnBtn: enBtn,
-    };
-    this.refreshLangBattleButtons(curLang);
-
-    const exitRowY = contentY - 216;
-    const exitB = this.makeBattleRectButton(panel, 0, exitRowY, 200, 44, BTN_EXIT_WARN,
-      () => this.exitLevel(),
-    );
-    const exitSetLab = this.makeBattleModalLabel(exitB.node, t('battle.settings.exit'), 0, 0, 200, 44, 20, HUD_TEXT_COLOR);
-    this.mirrorBattleModalButtonLabel(exitSetLab, () => this.exitLevel());
   }
 
   private exitLevel() {
@@ -24685,160 +21330,16 @@ export class BattleScene extends Component {
     this.onBackToMenu();
   }
 
-  private buildBattleVolumeSlider(
-    panel: Node, centerX: number, centerY: number, width: number, initial: number,
-    onChange: (vol: number) => void,
-  ): { fill: Graphics; thumb: Node } {
-    const trackH = 8;
-    const root = new Node('VolumeSlider');
-    root.layer = this.node.layer;
-    const ut = root.addComponent(UITransform);
-    ut.setContentSize(width, 36);
-    root.setPosition(centerX, centerY, 0);
-    panel.addChild(root);
-
-    const trackNode = new Node('Track');
-    trackNode.layer = this.node.layer;
-    trackNode.addComponent(UITransform).setContentSize(width, trackH);
-    const trackG = trackNode.addComponent(Graphics);
-    trackG.fillColor = SLIDER_TRACK;
-    trackG.rect(-width / 2, -trackH / 2, width, trackH);
-    trackG.fill();
-    root.addChild(trackNode);
-
-    const fillNode = new Node('Fill');
-    fillNode.layer = this.node.layer;
-    fillNode.addComponent(UITransform).setContentSize(width, trackH);
-    const fillG = fillNode.addComponent(Graphics);
-    root.addChild(fillNode);
-
-    const thumb = new Node('Thumb');
-    thumb.layer = this.node.layer;
-    thumb.addComponent(UITransform).setContentSize(20, 20);
-    const thumbG = thumb.addComponent(Graphics);
-    thumbG.fillColor = SLIDER_THUMB;
-    thumbG.strokeColor = BATTLE_MODAL_TEXT_OUTLINE;
-    thumbG.lineWidth = 2;
-    thumbG.circle(0, 0, 9);
-    thumbG.fill();
-    thumbG.stroke();
-    root.addChild(thumb);
-
-    const refreshBar = (vol: number) => {
-      const pct = Math.max(0, Math.min(100, vol)) / 100;
-      fillG.clear();
-      fillG.fillColor = SLIDER_FILL;
-      fillG.rect(-width / 2, -trackH / 2, width * pct, trackH);
-      fillG.fill();
-      thumb.setPosition(-width / 2 + width * pct, 0, 0);
-    };
-    refreshBar(initial);
-
-    const setVolFromTouch = (ev: EventTouch) => {
-      const uiPos = ev.getUILocation();
-      const local = ut.convertToNodeSpaceAR(new Vec3(uiPos.x, uiPos.y, 0));
-      const pct = Math.max(0, Math.min(1, (local.x + width / 2) / width));
-      const vol = Math.round(pct * 100);
-      onChange(vol);
-      refreshBar(vol);
-      ev.propagationStopped = true;
-    };
-    root.on(Node.EventType.TOUCH_START, setVolFromTouch, this);
-    root.on(Node.EventType.TOUCH_MOVE, setVolFromTouch, this);
-
-    return { fill: fillG, thumb };
-  }
-
   private makeBattleRectButton(
-    parent: Node,
-    x: number, y: number, w: number, h: number,
-    color: Color,
-    onClick: () => void,
+    parent: Node, x: number, y: number, w: number, h: number, color: Color, onClick: () => void,
   ): BattleRectButtonRefs {
-    const n = new Node('RectBtn');
-    n.layer = this.node.layer;
-    n.addComponent(UITransform).setContentSize(w, h);
-    n.setPosition(x, y, 0);
-    const g = n.addComponent(Graphics);
-    const redraw = (c: Color, opts?: { border?: boolean }) => {
-      g.clear();
-      drawFieldPanel(
-        g,
-        w,
-        h,
-        opaqueButtonFill(c),
-        opts?.border ? BATTLE_MODAL_LEVEL_BORDER : BATTLE_MODAL_DIVIDER,
-        STATUS_TITLE_COLOR,
-        false,
-      );
-    };
-    redraw(color);
-    bindButtonPressScale(n);
-    n.on(Node.EventType.TOUCH_END, (ev: EventTouch) => {
-      playUiClick();
-      onClick();
-      ev.propagationStopped = true;
-    }, this);
-    parent.addChild(n);
-    return { node: n, graphics: g, label: null, redraw };
-  }
-
-  private makeBattleCircleButton(
-    parent: Node, x: number, y: number, r: number,
-    iconText: string, onClick: () => void,
-  ): BattleRectButtonRefs {
-    const n = new Node('CircleBtn');
-    n.layer = this.node.layer;
-    n.addComponent(UITransform).setContentSize(r * 2, r * 2);
-    n.setPosition(x, y, 0);
-    const g = n.addComponent(Graphics);
-    const redraw = (c: Color) => {
-      g.clear();
-      g.fillColor = new Color(0, 0, 0, 70);
-      g.circle(2, -3, r);
-      g.fill();
-      g.fillColor = c;
-      g.strokeColor = SETTINGS_ICON_BD;
-      g.lineWidth = 2;
-      g.circle(0, 0, r);
-      g.fill();
-      g.stroke();
-      g.strokeColor = new Color(230, 215, 160, 110);
-      g.lineWidth = 1;
-      g.circle(0, 0, r - 5);
-      g.stroke();
-    };
-    redraw(SETTINGS_ICON_BG);
-    this.makeBattleModalLabel(n, iconText, 0, 0, r * 2, r * 2, r + 2, HUD_TEXT_COLOR);
-    bindButtonPressScale(n);
-    n.on(Node.EventType.TOUCH_END, (ev: EventTouch) => {
-      playUiClick();
-      onClick();
-      ev.propagationStopped = true;
-    }, this);
-    parent.addChild(n);
-    return { node: n, graphics: g, label: null, redraw: (c: Color) => redraw(c) };
+    return createBattleRectButton(parent, x, y, w, h, color, onClick);
   }
 
   private makeBattleModalLabel(
-    parent: Node, text: string,
-    x: number, y: number, w: number, h: number,
-    fontSize: number, color: Color,
+    parent: Node, text: string, x: number, y: number, w: number, h: number, fontSize: number, color: Color,
   ): Label {
-    const n = new Node('Label');
-    n.layer = this.node.layer;
-    n.addComponent(UITransform).setContentSize(w, h);
-    n.setPosition(x, y, 0);
-    const l = n.addComponent(Label);
-    styleMilitaryLabel(l);
-    l.fontSize = fontSize;
-    l.lineHeight = fontSize + 4;
-    l.color = color;
-    l.horizontalAlign = HorizontalTextAlignment.CENTER;
-    l.verticalAlign = VerticalTextAlignment.CENTER;
-    l.string = text;
-    parent.addChild(n);
-    return l;
+    return createBattleModalLabel(parent, text, x, y, w, h, fontSize, color);
   }
 
   private switchBattleLang(lang: LangCode) {
@@ -24851,14 +21352,6 @@ export class BattleScene extends Component {
     // 与主菜单一致：切语言后关掉模态，避免面板上残留旧语言文案
     this.closeAllBattleModals();
     this.refreshBattleStaticI18n();
-  }
-
-  private refreshLangBattleButtons(cur: LangCode) {
-    if (!this.battleSettingsRefs) return;
-    const zh = this.battleSettingsRefs.langZhBtn;
-    const en = this.battleSettingsRefs.langEnBtn;
-    if (zh) zh.redraw(cur === 'zh' ? LANG_BTN_ACTIVE : LANG_BTN_IDLE, { border: cur === 'zh' });
-    if (en) en.redraw(cur === 'en' ? LANG_BTN_ACTIVE : LANG_BTN_IDLE, { border: cur === 'en' });
   }
 
   /** 语言切换后刷新战斗 HUD 内所有固定文案（不重建节点） */
@@ -24879,12 +21372,12 @@ export class BattleScene extends Component {
     for (let i = 0; i < this.statusBodyLeftLabels.length && i < bodyKeys.length; i++) {
       this.statusBodyLeftLabels[i].string = t(bodyKeys[i]);
     }
-    if (this.statusCrewTitleLabel) this.statusCrewTitleLabel.string = t('status.row.crewTitle');
+    if (this.statusCrewTitleLabel) this.statusCrewTitleLabel.string = t(this.campaignCrew ? 'crewBook.open' : 'status.row.crewTitle');
     if (this.chooseMoveLabel) this.chooseMoveLabel.string = this.fitTextForLabel(this.chooseMoveLabel, t('btn.movePhase'), PHASE_CHOOSE_BTN_W);
     if (this.chooseAttackLabel) this.chooseAttackLabel.string = this.fitTextForLabel(this.chooseAttackLabel,
       t(GameSession.gameMode === 'hardcore' ? 'btn.attackMovementPhase' : 'btn.attackPhase'), PHASE_CHOOSE_BTN_W);
-    if (this.combatLogTitleLab) this.combatLogTitleLab.string = t('battleLog.title');
     if (this.popupResultsToggleLabel) this.popupResultsToggleLabel.string = t('battle.hud.popupResults');
+    this.refreshReportStrip();
     this.refreshCombatLogText();
     if (this.outcome !== 'ongoing') this.updateOutcomeOverlay();
     this.updateHUD();
@@ -24932,20 +21425,72 @@ export class BattleScene extends Component {
     }, 1.7);
   }
 
-  /**
-   * 模态矩形按钮上的文字 Label 在部分环境下会先命中触摸，父节点收不到 TOUCH_END；
-   * 在文字节点上镜像挂一次相同回调。
-   */
   private mirrorBattleModalButtonLabel(label: Label, onClick: () => void) {
-    const button = label.node.parent;
-    if (button) bindButtonPressScale(label.node, button);
-    label.node.on(Node.EventType.TOUCH_END, (ev: EventTouch) => {
-      onClick();
-      ev.propagationStopped = true;
-    }, this);
+    bindBattleModalButtonLabel(label, onClick);
   }
 
   /** @returns 是否已成功写入 localStorage */
+  private playtestMoment() {
+    return { turn: this.turn, phase: this.phase, step: this.playerStep, rng: this.rng.getState() >>> 0 };
+  }
+
+  private startPlaytest(reason: PlaytestStart) {
+    if (!BUILD_FEATURES.localPlaytest || GameSession.isPvp || !this.mission) return;
+    try {
+      const at = this.playtestMoment();
+      const previous = this.playtest?.link;
+      this.playtest = null;
+      const segment = this.activeCampaignSegmentIndex;
+      const mission = this.mission.data;
+      const campaign = this.campaignRuntime;
+      const generated = GameSession.selectedCampaignPackages?.[segment]?.mission;
+      const eventTableIds = mission.multiRegion
+        ? mission.multiRegion.regions.map(region => `${mission.id}_${region.id}`)
+        : [this.currentTurnEndMissionId()];
+      this.playtest = new PlaytestRecorder({
+        reason, mission, mapSeed: playtestMapSeed(generated ?? mission), setupSeed: this.playtestSetupSeed,
+        rng: at.rng, language: getLang(), snapshot: this.captureBattleSnapshot(false),
+        turnEndEvents: eventTableIds.flatMap(id => this.turnEndEventProvider.rows(id)),
+        campaign: campaign ? {
+          id: campaign.campaign.id, segment: segment + 1, stages: campaign.segments.length, upgrades: [...this.campaignUpgradeIds],
+          upgradeTrial: this.upgradeTrial,
+          retainedAttackDie: this.retainedCampaignAttackDiePip,
+        } : undefined,
+      }, getActiveSaveKey(), previous);
+      if (this.outcome !== 'ongoing') this.playtest.finish(this.outcome, at);
+    } catch (error) {
+      console.warn('[Playtest] Could not start recording:', error);
+    }
+  }
+
+  private captureBattleSnapshot(synchronize = true): SaveData {
+    const save = captureSave({
+      gameMode: GameSession.gameMode,
+      missionId: this.missionId,
+      mission: this.mission!,
+      turn: this.turn,
+      phase: this.phase === 'player' ? 'player' : 'enemy',
+      // 旧存档结构里的 movesLeft/attacksLeft 在新玩法下用做布尔位保存"是否做过该阶段"：
+      // 2 = 未做过（仍可执行），0 = 已做过。读档时按此复原。
+      movesLeft: this.movementDone ? 0 : 2,
+      attacksLeft: this.attackDone ? 0 : 1,
+      miscDone: this.miscDone,
+      playerStep: this.playerStep as SavePlayerStep,
+      hatchChangedThisTurn: this.hatchChangedThisTurn,
+      phaseDice: this.phaseDice.map(s => ({ ...s })),
+      attackPositionMemory: this.attackPositionMemory,
+      missionSource: this.missionSource,
+    }, synchronize);
+    if (this.turnReport?.entries.length) save.turnReport = this.turnReport.entries.slice();
+    if (this.adjacentMoveUsedTurn && this.adjacentMoveUsedTurn === this.turn) save.adjacentMoveUsedTurn = this.turn;
+    if (this.pairedRefundUsedTurn && this.pairedRefundUsedTurn === this.turn) save.pairedRefundUsedTurn = this.turn;
+    if (this.retainedAttackRollId) save.retainedAttackRollId = this.retainedAttackRollId;
+    if (this.chosenReserve) save.chosenReserve = { ...this.chosenReserve };
+    if (this.radioRequest) save.radioRequest = { ...this.radioRequest, goal: { ...this.radioRequest.goal } };
+    if (this.campaignCrew) save.campaignCrew = copyCrewArchive(this.campaignCrew);
+    return save;
+  }
+
   private writeCurrentSave(opts: { silent?: boolean } = {}): boolean {
     if (!this.mission || GameSession.isPvp) return false;
     if (this.isBusy()) {
@@ -24960,29 +21505,23 @@ export class BattleScene extends Component {
       if (!opts.silent) this.flashBattleSettingsHint(t('battle.save.playerOnly'));
       return false;
     }
-    const data = captureSave({
-      gameMode: GameSession.gameMode,
-      missionId: this.missionId,
-      mission: this.mission,
-      turn: this.turn,
-      phase: this.phase,
-      // 旧存档结构里的 movesLeft/attacksLeft 在新玩法下用做布尔位保存"是否做过该阶段"：
-      // 2 = 未做过（仍可执行），0 = 已做过。读档时按此复原。
-      movesLeft: this.movementDone ? 0 : 2,
-      attacksLeft: this.attackDone ? 0 : 1,
-      miscDone: this.miscDone,
-      playerStep: this.playerStep as SavePlayerStep,
-      hatchChangedThisTurn: this.hatchChangedThisTurn,
-      phaseDice: this.phaseDice.map(s => ({ pip: s.pip, used: s.used, type: s.type })),
-      attackPositionMemory: this.attackPositionMemory,
-      missionSource: this.missionSource,
-    });
+    const data = this.captureBattleSnapshot();
+    if (this.campaignRuntime?.junction || this.campaignRuntime?.normandy || this.mission.data.fixedSeed) data.rngState = this.rng.getState();
     if (this.mission.data.multiRegion) {
       data.multiRegionHistory = this.combatLogLines;
       data.rngState = this.rng.getState();
     }
+    return this.persistCurrentSnapshot(data, opts);
+  }
+
+  private persistCurrentSnapshot(data: SaveData, opts: { silent?: boolean }): boolean {
+    if (this.roadPractice) return false;
+    if (!this.mission || GameSession.isPvp) return false;
     try {
       if (this.campaignRuntime) {
+        const checkpoint = readCampaignCheckpoint(this.campaignRuntime.campaign.id);
+        const junction = this.campaignRuntime.junction;
+        const preset = junction ?? this.campaignRuntime.normandy;
         writeCampaignRun({
           version: 1,
           runtime: this.campaignRuntime,
@@ -24991,8 +21530,10 @@ export class BattleScene extends Component {
           save: data,
           packages: GameSession.selectedCampaignPackages,
           upgradeIds: [...this.campaignUpgradeIds],
+          upgradeTrial: this.upgradeTrial,
           chosenSegments: Array.from(this.campaignUpgradeChosenSegments),
-          checkpoint: readCampaignCheckpoint(this.campaignRuntime.campaign.id),
+          checkpoint: preset && (checkpoint?.segmentIndex !== this.activeCampaignSegmentIndex
+            || checkpoint.route !== junction?.selected || checkpoint.routeSeed !== preset.seed) ? null : checkpoint,
           retainedAttackDiePip: this.retainedCampaignAttackDiePip,
           paralyzedProtectionAvailable: this.mission.sherman.campaignParalyzedProtectionAvailable,
           commanderShieldAvailable: this.mission.sherman.campaignCommanderShieldAvailable,
@@ -25000,6 +21541,7 @@ export class BattleScene extends Component {
       } else {
         writeActiveSaveRaw(JSON.stringify(data));
       }
+      this.playtest?.linkSave();
       this.battleLog(`[Save] 已存档：回合 ${data.turn}`);
       if (!opts.silent) this.flashBattleSettingsHint(t('battle.save.ok'));
       return true;
@@ -25016,6 +21558,7 @@ export class BattleScene extends Component {
 
   /** @param skipHint 主菜单「继续游戏」自动读档时为 true，不飘「已读档」以免干扰开场 */
   private onLoad_Save(skipHint?: boolean) {
+    if (this.roadPractice) return;
     if (!this.mission) return;
     // Automatic resume runs immediately after loadAndDraw; terrain assets may
     // still be streaming, but no new-game action sequence has started.
@@ -25023,7 +21566,15 @@ export class BattleScene extends Component {
       this.flashBattleSettingsHint(t('battle.load.busy'));
       return;
     }
-    const campaignSave = this.campaignRuntime ? readCampaignRun()?.save : null;
+    const campaignRun = this.campaignRuntime ? readCampaignRun() : null;
+    const junction = this.campaignRuntime?.junction;
+    const preset = junction ?? this.campaignRuntime?.normandy;
+    if (preset && ((campaignRun?.runtime.junction ?? campaignRun?.runtime.normandy)?.seed !== preset.seed
+      || campaignRun?.runtime.junction?.selected !== junction?.selected || campaignRun?.segmentIndex !== this.activeCampaignSegmentIndex)) {
+      this.flashBattleSettingsHint(t('battle.load.none'));
+      return;
+    }
+    const campaignSave = campaignRun?.save;
     const raw = this.campaignRuntime
       ? (campaignSave ? JSON.stringify(campaignSave) : null)
       : readActiveSaveRaw();
@@ -25039,13 +21590,21 @@ export class BattleScene extends Component {
       this.flashBattleSettingsHint(t('battle.load.badJson'));
       return;
     }
+    if (!this.campaignRuntime && requiresHardcoreRestart(save?.gameMode)) {
+      this.flashBattleSettingsHint(t('battle.load.legacyRules'));
+      return;
+    }
     const result = applySave(this.mission, this.missionId, save);
     if (!result.ok) {
       console.warn('[Load] 读档失败:', result.reason);
       this.flashBattleSettingsHint(t('battle.load.fail', { reason: result.reason ?? '' }));
       return;
     }
+    this.playtest?.finish('load', this.playtestMoment());
     this.restoreAppliedSave(result, skipHint);
+    if ((preset || this.mission.data.fixedSeed) && save.rngState != null) this.rng = new RNG(save.rngState);
+    if (campaignRun) this.retainedCampaignAttackDiePip = campaignRun.retainedAttackDiePip ?? null;
+    this.resetTurnReport(save);
     if (this.mission.data.multiRegion) {
       if (save.rngState !== undefined) this.rng = new RNG(save.rngState);
       this.multiRegionMinimap?.destroy(); this.multiRegionMinimap = null;
@@ -25059,6 +21618,7 @@ export class BattleScene extends Component {
       }
       this.redraw();
     }
+    this.startPlaytest(skipHint ? 'continue' : 'load');
   }
 
   /** Apply the runtime state common to normal saves and campaign checkpoints. */
@@ -25082,6 +21642,11 @@ export class BattleScene extends Component {
     this.ambushSightHighlightUntil.clear();
     this.pendingAutoEndStep = null;
     this.turn = result.turn!;
+    this.adjacentMoveUsedTurn = result.adjacentMoveUsedTurn ?? 0;
+    this.pairedRefundUsedTurn = result.pairedRefundUsedTurn ?? 0;
+    this.retainedAttackRollId = result.retainedAttackRollId;
+    this.chosenReserve = result.chosenReserve;
+    this.radioRequest = result.radioRequest;
     this.phase = result.phase!;
     this.infantryVisualFacing.clear();
     this.infantryVisualAngleOverride.clear();
@@ -25095,7 +21660,7 @@ export class BattleScene extends Component {
       this.playerStep = (result.playerStep ?? 'choose') as PlayerStep;
       this.playerDiceRollAnim = null;
       this.playerDiceSortAnim = null;
-      this.phaseDice = (result.phaseDice ?? []).map(s => ({ pip: s.pip, used: s.used, type: s.type }));
+      this.phaseDice = (result.phaseDice ?? []).map(s => ({ ...s }));
     } else {
       this.playerStep = 'choose';
       this.playerDiceRollAnim = null;
@@ -25336,14 +21901,24 @@ export class BattleScene extends Component {
     while (this.enemyInfantryActionIndex < actions.length) {
       if (this.mission?.data?.multiRegion && this.deferRegionalAI(() => this.runHardcoreInfantryTurn(infantry))) return;
       const rule = actions[this.enemyInfantryActionIndex++];
+      this.playtest?.wait?.mark('decision');
+      const order = this.radioRequest && requestFor(this.radioRequest, this.turn, infantry);
+      if (order && order.intent !== 'hold' && this.findInfantryAIMove(infantry)) {
+        this.playtest?.wait?.mark('other');
+        this.enemyDidActThisTurn = true;
+        if (this.executeEnemyAction(infantry, 'infantry_move') === 'animating') return;
+        continue;
+      }
       const attackTarget = rule === 'attack_or_move' ? this.selectAIShootTarget(infantry, true) : null;
       if (attackTarget && this.canAIMainGunResolveSelectedTarget(infantry, attackTarget)) {
+        this.playtest?.wait?.mark('other');
         this.enemyDidActThisTurn = true;
         this.battleLog(`[AI] ${unitDisplayName(infantry.kind)} 等级行动 ${this.enemyInfantryActionIndex}/${actions.length}：执行攻击`);
         if (this.executeEnemyAction(infantry, 'shoot') === 'animating') return;
         continue;
       }
       const destination = this.findInfantryAIMove(infantry);
+      this.playtest?.wait?.mark('other');
       if (destination) {
         this.enemyDidActThisTurn = true;
         this.battleLog(`[AI] ${unitDisplayName(infantry.kind)} 等级行动 ${this.enemyInfantryActionIndex}/${actions.length}：执行移动`);
@@ -25359,7 +21934,9 @@ export class BattleScene extends Component {
 
   /** Hardcore AT guns take one deterministic attack-or-move action and never roll action dice. */
   private runHardcoreATGunTurn(gun: Unit) {
+    this.playtest?.wait?.mark('decision');
     const selected = this.selectHardcoreATGunTarget(gun);
+    this.playtest?.wait?.mark('other');
     if (!selected) {
       this.finishHardcoreATGunTurn(gun);
       return;
@@ -25421,7 +21998,9 @@ export class BattleScene extends Component {
       this.finishHardcoreHeavyArtilleryTurn(artillery);
       return;
     }
+    this.playtest?.wait?.mark('decision');
     const target = this.selectHardcoreHeavyArtilleryTarget(artillery);
+    this.playtest?.wait?.mark('other');
     if (!target) {
       this.finishHardcoreHeavyArtilleryTurn(artillery);
       return;
@@ -25960,7 +22539,9 @@ export class BattleScene extends Component {
 
       const pip = this.enemyDice[dieIdx];
       const entry = this.enemyDieActionEntry(dieIdx);
+      this.playtest?.wait?.mark('decision');
       const chosen = this.chooseActionForEntry(enemy, entry, { commitMoveState: true });
+      this.playtest?.wait?.mark('other');
       const entryLabel = describeEntry(entry);
       const invalidAttackDie = this.enemyDiceTypes[dieIdx] === 'attack'
         && hardcoreAttackDieIsInvalid(pip, 0, this.enemyCurrentFirepower, this.enemyDiceFirepower[dieIdx]);
@@ -26034,6 +22615,8 @@ export class BattleScene extends Component {
       }
       if (!canExecuteAction(enemy, a, target, map, occupied, this.mission?.smokeHexes)) return false;
       const moveDestination = this.aiMoveDestinationForAction(enemy, a);
+      const order = this.radioRequest && requestFor(this.radioRequest, this.turn, enemy);
+      if (order && moveDestination && !radioAllowsStep(order, enemy.pos, moveDestination)) return false;
       if (moveDestination && !this.canMoveToBattleTile(moveDestination)) return false;
       if (!this.isAIReverseMoveFilterEnabled()) return true;
       const moveTarget = a === 'turn' ? this.currentAITurnTargetPosition(enemy, support) : target.pos;
@@ -26329,13 +22912,19 @@ export class BattleScene extends Component {
     if (this.mission.trains?.length && infantryLockedByTrain(this.mission, enemy)) return null;
     const support = this.mission.data?.multiRegion ? regionalSupportStep(this.mission, enemy) : null;
     if (support) return support;
-    const target = this.nearestInfantryAITarget(enemy);
+    const order = this.radioRequest && requestFor(this.radioRequest, this.turn, enemy);
+    if (order && (order.intent === 'hold' || (order.intent === 'support' && hexDistance(enemy.pos, order.goal) <= 1))) return null;
+    const target = order ? { pos: order.goal } : this.nearestInfantryAITarget(enemy);
     if (!target) return null;
     const currentDist = hexDistance(enemy.pos, target.pos);
     const currentTile = this.mission.map.get(enemy.pos);
     if (!currentTile) return null;
     const currentPriority = this.infantryMoveHexPriority(enemy, enemy.pos, currentTile);
-    const preserveCurrentPriority = currentDist <= 2;
+    // A radio destination is not a threat. Check nearby hostiles without rolling target tie-breaks.
+    const preserveCurrentPriority = order
+      ? this.aiTargetsFor(enemy).some(u => !u.destroyed && !isAbandonedATGun(u) && !isAbandonedTank(u)
+        && !isAttachedATGunCrew(u) && hexDistance(enemy.pos, u.pos) <= 2)
+      : currentDist <= 2;
     const occupied = this.buildOccupiedSet(enemy);
     let best: Axial | null = null;
     let bestPriority = Infinity;
@@ -26365,7 +22954,7 @@ export class BattleScene extends Component {
       }
     }
     if (candidates.length === 0) return null;
-    best = candidates.length === 1 ? candidates[0] : candidates[this.rng.intRange(0, candidates.length - 1)];
+    best = order || candidates.length === 1 ? candidates[0] : candidates[this.rng.intRange(0, candidates.length - 1)];
     return best ? { ...best } : null;
   }
 
@@ -26670,6 +23259,13 @@ export class BattleScene extends Component {
       }
     }
     if (this.pauseAIFlowForCombatLogReplay(() => this.endEnemyPhase())) return;
+    this.turnReport?.observe(this.turn, this.eventPhase ? 'event' : this.phase);
+    if (!GameSession.isPvp && this.mission?.data?.objective?.type === 'area' && this.outcome === 'ongoing') {
+      this.outcome = checkOutcome(this.mission, this.turn, true);
+      this.turnReport?.observe(this.turn, 'objective');
+      this.updateOutcomeOverlay();
+      if (this.outcome !== 'ongoing') { this.updateHUD(); this.redraw(); return; }
+    }
     if (this.mission?.data.multiRegion && this.outcome === 'ongoing') {
       this.multiRegionRoundEndCheck = true;
       this.outcome = this.computeOutcome();
@@ -26741,6 +23337,7 @@ export class BattleScene extends Component {
       return;
     }
     if (this.isBusy()) return;
+    if (this.previewPositions?.size && this.tryOpenShotPreviewAt(event)) return;
 
     const mapTransform = this.mapNode.getComponent(UITransform);
     if (mapTransform) {
@@ -26749,6 +23346,7 @@ export class BattleScene extends Component {
       const pos = this.pixelToNearestAxial(localPos.x, localPos.y);
       const direction = this.outsideMapTurretAimDirection(pos);
       if (direction !== null) {
+        this.playtest?.add('map_aim', this.playtestMoment(), { q: pos.q, r: pos.r, direction });
         this.closeDiePopover();
         this.tryAimShermanTurretAtFogTile(direction, pos, this.selectedMGDieIdx >= 0);
         return;
@@ -26764,11 +23362,13 @@ export class BattleScene extends Component {
       return;
     }
 
+    this.playtest?.add('map_click', this.playtestMoment(), { q: target.pos.q, r: target.pos.r });
     this.closeDiePopover();
 
     if ((this.playerStep === 'attack' || this.playerStep === 'misc')
       && this.selectedGunDieIdx >= 0 && (GameSession.gameMode === 'hardcore')
       && resolvedLoadedShell(this.mission.sherman) === 'smoke'
+      && isMainGunLoaded(this.mission.sherman, true)
       && this.canFireSmokeAt(target)) {
       this.tryFireSmokeAt(target);
       return;
@@ -26780,35 +23380,37 @@ export class BattleScene extends Component {
         && this.isUnitVisible(unit)
         && unitOccupiesHex(unit, target.pos),
     ) : [];
-    const enemiesOnTile = targetVisible ? this.playerMainGunTargets().filter(
-      e => !e.destroyed && unitOccupiesHex(e, target.pos),
-    ) : [];
-    const mainGunTarget = selectMainGunTargetsByHex(enemiesOnTile.map(unit => unitHitView(unit, target.pos)))[0];
+    const enemiesOnTile = targetVisible ? this.playerMainGunTargets()
+      .filter(e => !e.destroyed && this.isUnitVisible(e) && unitOccupiesHex(e, target.pos))
+      .map(unit => unitHitView(unit, target.pos)) : [];
+    const mainGunTarget = selectMainGunTargetsByHex(enemiesOnTile)[0];
     const attackOrMisc = this.playerStep === 'attack' || this.playerStep === 'misc';
     const gunSel = this.selectedGunDieIdx >= 0;
     const mgSel = this.selectedMGDieIdx >= 0;
-    if (mgSel && this.machineGunAimDirection(target.pos) === null) {
-      this.openTileInspectModal(target);
-      return;
-    }
     const legalMainGunTarget = gunSel && mainGunTarget
       && this.canPlayerMainGunAttack(mainGunTarget)
       ? mainGunTarget : undefined;
     const legalUrbanBuildingTarget = gunSel && this.canDirectlyAttackUrbanBuilding(target);
-    const legalMGTarget = mgSel ? enemiesOnTile.find(e => canMGAttack({
-      attacker: this.mission!.sherman,
-      target: e,
-      map: this.mission!.map,
-      theater: this.mission!.data.theater,
-      units: this.allUnits(),
-      smokeHexes: this.mission!.smokeHexes,
-      weather: this.currentWeather(),
-      requireOwnVision: (GameSession.gameMode === 'hardcore'),
-      lockedFire: (GameSession.gameMode === 'hardcore'),
-      expandedTurretDirections: getGameModeConfig(GameSession.gameMode).expandedTurretDirections,
-      atGunCrewTargets: (GameSession.gameMode === 'hardcore'),
-      ...this.tankMachineGunContext(this.mission!.sherman, e),
-    }).ok) : undefined;
+    let mgRejection: string | undefined;
+    const legalMGTarget = mgSel ? enemiesOnTile.find(e => {
+      const reason = this.playerMGTargetRejection(this.playerMGContext(e));
+      if (reason && (!mgRejection || mgRejection === 'attack.reason.notInfantry')) mgRejection = reason;
+      return !reason;
+    }) : undefined;
+    const targetRejection = () => {
+      if (!targetVisible) return 'attack.reason.noVisibleTarget';
+      if (mgSel) return mgRejection ?? 'attack.reason.noVisibleTarget';
+      if (resolvedLoadedShell(this.mission!.sherman) === 'smoke' && tileForbidsSmokeOrConcealment(target)) {
+        return 'floater.beachNoSmoke';
+      }
+      return mainGunTarget ? this.playerMainGunTargetRejection(mainGunTarget) ?? 'attack.reason.unknown'
+        : 'attack.reason.noVisibleTarget';
+    };
+    if (mgSel && this.machineGunAimDirection(target.pos) === null) {
+      if (GameSession.gameMode === 'classic') this.openTileInspectModal(target);
+      else this.showGunAimWarning(mgRejection ?? 'attack.reason.mgDirection');
+      return;
+    }
     const legalMGSelection = legalMGTarget
       ? this.tankMachineGunSelection(this.mission.sherman, legalMGTarget)
       : null;
@@ -26835,7 +23437,7 @@ export class BattleScene extends Component {
       // consume its paired dice as a rotation-only reconnaissance action.
       if (precisionGunSelection) {
         if (!targetVisible || (!legalMainGunTarget && !legalUrbanBuildingTarget)) {
-          this.openTileInspectModal(target);
+          this.showGunAimWarning(targetRejection());
           return;
         }
       } else {
@@ -26847,7 +23449,9 @@ export class BattleScene extends Component {
         }
         if (!this.canWeaponAimDirection(this.mission.sherman, direction)
           && !hullMGCanFireWhileTurretPartiallyTraverses) {
-          this.openTileInspectModal(target);
+          this.showGunAimWarning(this.playerHasFixedWeaponArc()
+            ? (mgSel ? 'attack.reason.mgDirection' : 'attack.reason.fixedGunFacing')
+            : 'attack.reason.turretTraverseSpeed');
           return;
         }
         if (!targetVisible) {
@@ -26874,6 +23478,11 @@ export class BattleScene extends Component {
             this.showGunAimWarning('attack.reason.turretTraverseSpeed');
             return;
           }
+          const sherman = this.mission.sherman;
+          if ((!this.playerTurretCanRotate() || this.currentTurretFacingFor(sherman, direction) === direction)
+            && hexDistance(unitTurretHex(sherman), target.pos) <= currentGunnerVisionRange(sherman, this.currentWeather())) {
+            this.showGunAimWarning(targetRejection());
+          }
           this.tryAimShermanTurretAtFogTile(direction, target.pos, mgSel);
           return;
         }
@@ -26895,41 +23504,21 @@ export class BattleScene extends Component {
       this.tryAttackUrbanBuilding(target);
       return;
     }
+    if (attackOrMisc && (gunSel || mgSel)) {
+      this.showGunAimWarning(targetRejection());
+      return;
+    }
     this.openTileInspectModal(target);
   }
 
   /** Direct HE fire against a destructible city building; structure damage stays off the result panel. */
   private tryAttackUrbanBuilding(tile: Tile): void {
-    if (!this.mission || tile.urbanKind !== 'destructible' || tile.terrain === 'urban_rubble') return;
-    if (this.selectedGunHitThresholdModifier < 0) return;
+    if (!this.mission || !this.canDirectlyAttackUrbanBuilding(tile)) return;
     const sherman = this.mission.sherman;
     const dieIdx = this.selectedGunDieIdx;
     const slot = this.phaseDice[dieIdx];
-    if (!slot || slot.used
-      || ((GameSession.gameMode === 'hardcore') && resolvedLoadedShell(sherman) !== 'he')
-      || !isMainGunLoaded(sherman, (GameSession.gameMode === 'hardcore'))) return;
+    if (!slot || slot.used) return;
     const target = this.urbanBuildingTarget(tile);
-    const direction = this.turretTargetDirection(sherman, target);
-    if (!this.canTurretReachDirection(sherman, direction)) {
-      this.showGunAimWarning('attack.reason.turretTraverseSpeed');
-      return;
-    }
-    const check = canAttack({
-      attacker: sherman,
-      target,
-      map: this.mission.map,
-      smokeHexes: this.mission.smokeHexes,
-      weather: this.currentWeather(),
-      requireOwnVision: (GameSession.gameMode === 'hardcore'),
-      lockedFire: (GameSession.gameMode === 'hardcore'),
-      expandedTurretDirections: getGameModeConfig(GameSession.gameMode).expandedTurretDirections,
-      shellType: 'he',
-    });
-    if (!check.ok) {
-      this.spawnFloater(sherman.pos.q, sherman.pos.r, t(check.reason ?? 'attack.reason.unknown'),
-        new Color(255, 120, 120, 255), { size: 22, dur: 0.9, rise: 24 });
-      return;
-    }
     const doublesPartnerIdx = this.selectedGunDoublesIdx;
     this.hideTurretTargetOverlayForCommittedAction();
     this.startShermanTurretAim(target, () => {
@@ -26964,15 +23553,17 @@ export class BattleScene extends Component {
    * 玩家主炮 / 机枪：可对可见合法目标开火，或在硬核迷雾中消耗所选行动骰旋转炮塔获得新视野。
    * 只有实际开炮要求并清空 loaded；单纯旋转炮塔不消耗炮弹。
    */
-  private showGunAimWarning(key:
-    | 'attack.reason.cannotTurnDirection'
-    | 'attack.reason.turretAimRange'
-    | 'attack.reason.turretTraverseSpeed'
-    | 'attack.reason.turretDamaged') {
+  private showGunAimWarning(key: string) {
     if (!this.mission) return;
+    const anchor = this.diceVisuals?.[this.selectedMGDieIdx >= 0 ? this.selectedMGDieIdx : this.selectedGunDieIdx]?.root;
+    const text = t(key);
+    const color = new Color(255, 173, 120, 255);
+    if (anchor) {
+      this.spawnUiFloaterAtNode(anchor, text, color, { width: 320, size: 18, dur: 2, rise: 12 });
+      return;
+    }
     const s = this.mission.sherman;
-    this.spawnFloater(s.pos.q, s.pos.r, t(key),
-      new Color(255, 120, 120, 255), { size: 22, dur: 0.9, rise: 24 });
+    this.spawnFloater(s.pos.q, s.pos.r, text, color, { size: 22, dur: 2, rise: 24 });
   }
 
   private tryAimShermanTurretAtFogTile(direction: FireDirection, targetPos: Axial, useMG = false) {
@@ -27311,13 +23902,34 @@ export class BattleScene extends Component {
     const playerAttacking = attacker === player || (!!player.id && attacker?.id === player.id);
     const playerTargeted = target === player || (!!player.id && target.id === player.id);
     recordBattleAttack(stats, playerAttacking, playerTargeted, weapon, reports);
+    if (this.playtest && this.campaignUpgradeIds?.length && weapon !== 'mg' && (playerAttacking || playerTargeted)) {
+      for (const report of reports) observeUpgradeAttack(this.playtest, this.playtestMoment(),
+        this.campaignUpgradeIds, playerAttacking, playerTargeted, report);
+    }
     if (this.outcomePanel?.root.active && this.outcome !== 'ongoing') {
-      this.outcomePanel.refresh(stats, this.outcome === 'victory', GameSession.isPvp, !!this.campaignRuntime, this.turn,
-        battleCrewStatus(player));
+      this.outcomePanel.refresh(stats, this.outcome === 'victory', GameSession.isPvp, !!this.campaignRuntime && !this.roadPractice, this.turn,
+        this.campaignCrew ? this.campaignCrewRows() : battleCrewStatus(player), this.mission?.areaProgress?.awarded, this.campaignSetback());
     }
   }
 
   private recordPlayerBattleKill(attacker: Unit | null, target: Unit): void {
+    if (this.combatLogReplayOpen) return;
+    if (this.turnReport && this.mission) {
+      const player = this.mission.sherman;
+      if (target.id === player.id) {
+        this.turnReport.observe(this.turn, this.eventPhase ? 'event' : 'enemy', this.turnEndEventUI?.effectKey);
+      } else if (target.destroyed) {
+        const known = !!attacker && !this.isOutsidePlayerRegion(attacker) && this.isUnitVisible(attacker)
+          && !this.isOutsidePlayerRegion(target) && this.isHexVisible(target.pos);
+        if (attacker && isSameSide(player, attacker) && !isSameSide(player, target)) {
+          const owner = attacker.id === player.id ? 'player' : 'ally';
+          this.turnReport.credit(this.turn, owner, target, known);
+          this.turnReport.observe(this.turn, known ? owner : 'objective', undefined, known ? target.pos : undefined);
+        } else {
+          this.turnReport.observe(this.turn, 'objective');
+        }
+      }
+    }
     if (!this.mission || !target.destroyed) return;
     const casualties = isTankUnit(target) ? destroyTankRiders(target, this.allUnits()) : [];
     const player = this.mission.playerTank ?? this.mission.sherman;
@@ -27336,7 +23948,11 @@ export class BattleScene extends Component {
     const hadATGunCrew = (GameSession.gameMode === 'hardcore')
       && isAntiTankGunUnit(target)
       && target.atGunCrewAlive === true;
+    const protectedBefore = target.campaignParalyzedProtectionAvailable;
     applyAttack(target, report);
+    if (protectedBefore && !target.campaignParalyzedProtectionAvailable) {
+      this.playtest?.upgrade(this.playtestMoment(), 'reinforced_transmission', 'charge', 1, 1, 'main', true);
+    }
     if (this.mission && target.trainCar) syncArmoredTrains(this.mission);
     this.recordPlayerBattleKill(attacker, target);
     if (target.turretDamaged || target.crew?.gunner === false) markAmbushAction(target);
@@ -27389,7 +24005,11 @@ export class BattleScene extends Component {
   ): void {
     this.recordSettledBattleAttack(attacker, target, 'he', [report]);
     const hadATGunCrew = isAntiTankGunUnit(target) && target.atGunCrewAlive === true;
+    const protectedBefore = target.campaignParalyzedProtectionAvailable;
     applyHighExplosiveAttack(target, report);
+    if (protectedBefore && !target.campaignParalyzedProtectionAvailable) {
+      this.playtest?.upgrade(this.playtestMoment(), 'reinforced_transmission', 'charge', 1, 1, 'he', true);
+    }
     if (this.mission && target.trainCar) syncArmoredTrains(this.mission);
     this.recordPlayerBattleKill(attacker, target);
     if (target.turretDamaged || target.crew?.gunner === false) markAmbushAction(target);
@@ -27501,79 +24121,21 @@ export class BattleScene extends Component {
       if (tile) this.tryFireSmokeAt(tile);
       return;
     }
-    const suppressionAttack = isMainGunSuppressionAttack(
-      sherman, target, (GameSession.gameMode === 'hardcore'), loadedShell,
-    );
-    if (isFootUnit(target) && !suppressionAttack) {
-      this.spawnFloater(sherman.pos.q, sherman.pos.r, t('attack.reason.gunVsInfantry'),
-        new Color(255, 200, 120, 255), { size: 22, dur: 1.0, rise: 26 });
+    const ctx = this.playerMainGunContext(target, loadedShell ?? undefined);
+    const rejection = this.playerMainGunTargetRejection(target, ctx);
+    if (rejection) {
+      this.battleLogI18n('battleLog.combat.cannotAttack', { reasonKey: rejection });
+      this.showGunAimWarning(rejection === 'attack.reason.notStraight' ? 'attack.reason.notStraightHint' : rejection);
       return;
     }
-    if (!isMainGunLoaded(sherman, (GameSession.gameMode === 'hardcore'))) {
-      this.spawnFloater(sherman.pos.q, sherman.pos.r, t('hud.unloaded'),
-        new Color(255, 120, 120, 255), { size: 22, dur: 0.9, rise: 24 });
-      return;
-    }
-    if (!this.canTurretReachDirection(sherman, this.turretTargetDirection(sherman, target))) {
-      this.showGunAimWarning('attack.reason.turretTraverseSpeed');
-      return;
-    }
-    const expandedTurretDirections = getGameModeConfig(GameSession.gameMode).expandedTurretDirections;
-    const check = canAttack({
-      attacker: sherman,
-      target,
-      map,
-      smokeHexes: this.mission.smokeHexes,
-      weather: this.currentWeather(),
-      requireOwnVision: (GameSession.gameMode === 'hardcore'),
-      lockedFire: (GameSession.gameMode === 'hardcore'),
-      expandedTurretDirections,
-      mainGunSuppressesInfantry: suppressionAttack,
-      shellType: loadedShell ?? undefined,
-      hardcoreHeavyArtilleryRules: (GameSession.gameMode === 'hardcore'),
-      precisionFire: this.selectedGunHitThresholdModifier < 0,
-    });
-    if (!check.ok) {
-      this.battleLogI18n('battleLog.combat.cannotAttack', {
-        reasonKey: check.reason ?? 'attack.reason.unknown',
-      });
-      // 玩家点到一个"其实打不到"的敌人（比如偏出六向直线 / 被树遮挡），给一条
-      // 从射击者向上飘的浮字，免得玩家以为点击没响应。
-      // 非六向直线有专门的简短提示，其他原因用对应文案；缺失时兜底到"无法攻击"。
-      const msg = check.reason === 'attack.reason.notStraight'
-        ? t('attack.reason.notStraightHint')
-        : t(check.reason ?? 'attack.reason.unknown');
-      const warnColor = new Color(255, 120, 120, 255);
-      this.spawnFloater(sherman.pos.q, sherman.pos.r, msg, warnColor, { size: 22, dur: 0.9, rise: 24 });
-      return;
-    }
+    ctx.protagonist = this.protagonistForAttackTarget(target);
     this.hideTurretTargetOverlayForCommittedAction();
 
     // 先掷骰拿到确定结果，再让面板按这个结果播 2d6→1d6 两段动画；
     // 真正 applyAttack / 消耗骰子 / 推进胜负判定全部放到 onDone 里执行；
     // 玩家正常看完动画或提前确认关闭面板时，都会通过同一回调完成结算。
     if (loadedShell === 'he') {
-      const ambushModifier = ambushHitThresholdModifier(sherman, GameSession.gameMode);
-      const report = rollHighExplosiveAttack({
-        attacker: sherman,
-        target,
-        map,
-        protagonist: this.protagonistForAttackTarget(target),
-        theater: this.mission.data.theater,
-        units: this.allUnits(),
-        smokeHexes: this.mission.smokeHexes,
-        weather: this.currentWeather(),
-        hitThresholdModifier: this.campaignMainGunHitThresholdModifier() + ambushModifier,
-        hitThresholdModifiers: this.playerMainGunHitThresholdModifierDetails(),
-        requireOwnVision: (GameSession.gameMode === 'hardcore'),
-        lockedFire: (GameSession.gameMode === 'hardcore'),
-        expandedTurretDirections,
-        gunMantletArmor: getGameModeConfig(GameSession.gameMode).gunMantletArmor,
-        mainGunSuppressesInfantry: true,
-        shellType: 'he',
-        hardcoreHeavyArtilleryRules: true,
-        precisionFire: this.selectedGunHitThresholdModifier < 0,
-      }, this.rng);
+      const report = rollHighExplosiveAttack(ctx, this.rng);
       const collateralResults = this.rollHighExplosiveCollateralResults(sherman, target);
       const doublesPartnerIdx = this.selectedGunDoublesIdx;
       const panelReport = this.highExplosivePanelReport(report);
@@ -27682,30 +24244,8 @@ export class BattleScene extends Component {
       this.spawnFloater(sherman.pos.q, sherman.pos.r, t('floater.ambush'),
         new Color(255, 220, 120, 255), { size: 32, dur: 1.0, rise: 44 });
     }
-    const precisionFire = this.selectedGunHitThresholdModifier < 0;
-    const report = rollAttack({
-      attacker: sherman,
-      target,
-      map,
-      protagonist: this.protagonistForAttackTarget(target),
-      theater: this.mission.data.theater,
-      units: this.allUnits(),
-      smokeHexes: this.mission.smokeHexes,
-      weather: this.currentWeather(),
-      hitThresholdModifier: this.campaignMainGunHitThresholdModifier() + ambushModifier,
-      hitThresholdModifiers: this.playerMainGunHitThresholdModifierDetails(),
-      effectiveRangePenetration: getGameModeConfig(GameSession.gameMode).effectiveRangePenetration,
-      overpenetration: getGameModeConfig(GameSession.gameMode).overpenetration,
-      requireOwnVision: (GameSession.gameMode === 'hardcore'),
-      lockedFire: (GameSession.gameMode === 'hardcore'),
-      expandedTurretDirections,
-      directionalDamageCheck: getGameModeConfig(GameSession.gameMode).directionalDamageCheck,
-      gunMantletArmor: getGameModeConfig(GameSession.gameMode).gunMantletArmor,
-      unitDamageTargetClass: getGameModeConfig(GameSession.gameMode).unitDamageTargetClass,
-      shellType: loadedShell ?? undefined,
-      hardcoreHeavyArtilleryRules: (GameSession.gameMode === 'hardcore'),
-      precisionFire,
-    }, this.rng);
+    const precisionFire = ctx.precisionFire;
+    const report = rollAttack(ctx, this.rng);
     // 瞄准与开火动画期间保留主炮骰的选中态；进入结果展示后再统一消耗。
     // §3.6 B 列对子（炮手主炮射击）：开火前记住 partner idx，结算时一并消耗；
     // 若这是最后的未使用骰子，也要等 DiceShow 的 onDone 才推进阶段。
@@ -28637,6 +25177,11 @@ export class BattleScene extends Component {
     return btn;
   }
 
+  private createDiceRuleReference(owner: Node, name: string, title: string, width: number, height: number, onClose: () => void) {
+    return createDiceRuleModal(owner, name, title, width, height,
+      { width: CANVAS_W, height: CANVAS_H }, UI_ROOT_SCALE, onClose);
+  }
+
   private closeDiceRuleModal() {
     const show = this.diceShow;
     const root = show?.ruleModalRoot;
@@ -28650,41 +25195,9 @@ export class BattleScene extends Component {
     this.closeDiceRuleModal();
 
     const spec = this.diceRuleModalSpec(show, kind, highExplosiveOverride);
-    const root = new Node('DiceRuleModal');
-    root.layer = this.node.layer;
-    root.addComponent(UITransform).setContentSize(1280, 720);
-    const host = show.panelRoot.parent ?? show.panelRoot;
-    host.addChild(root);
-    root.setSiblingIndex(host.children.length - 1);
-
-    const { node: backdrop } = createAdaptiveFullscreenMask(
-      root,
-      'Backdrop',
-      new Color(0, 0, 0, 70),
-      UI_ROOT_SCALE,
+    const { root, panel } = this.createDiceRuleReference(
+      show.panelRoot, 'DiceRuleModal', spec.title, spec.w, spec.h, () => this.closeDiceRuleModal(),
     );
-    backdrop.on(Node.EventType.TOUCH_END, (ev: EventTouch) => {
-      this.closeDiceRuleModal();
-      ev.propagationStopped = true;
-    }, this);
-
-    const panel = new Node('Panel');
-    panel.layer = this.node.layer;
-    panel.addComponent(UITransform).setContentSize(spec.w, spec.h);
-    panel.setPosition(0, 30, 0);
-    const pg = panel.addComponent(Graphics);
-    drawDicePopupPanel(pg, spec.w, spec.h, MODAL_PANEL_BG, MODAL_PANEL_BORDER);
-    panel.on(Node.EventType.TOUCH_END, (ev: EventTouch) => { ev.propagationStopped = true; }, this);
-    root.addChild(panel);
-
-    const titleLab = this.makeBattleModalLabel(panel, spec.title, 0, spec.h / 2 - 34, spec.w - 86, 34, 24, HUD_TEXT_COLOR);
-    titleLab.enableOutline = true;
-    titleLab.outlineColor = BATTLE_MODAL_TEXT_OUTLINE;
-    titleLab.outlineWidth = 2;
-    const close = this.makeBattleRectButton(panel, spec.w / 2 - 28, spec.h / 2 - 24, 34, 34, MODAL_CLOSE_BG,
-      () => this.closeDiceRuleModal());
-    const closeLab = this.makeBattleModalLabel(close.node, 'X', 0, 0, 34, 34, 22, HUD_TEXT_COLOR);
-    this.mirrorBattleModalButtonLabel(closeLab, () => this.closeDiceRuleModal());
 
     let y = spec.h / 2 - 82;
     if (kind === 'damage') {
@@ -28724,242 +25237,28 @@ export class BattleScene extends Component {
     show: DiceShow,
     kind: DiceRuleKind,
     highExplosiveOverride?: HighExplosiveReport,
-  ): {
-    title: string;
-    w: number;
-    h: number;
-    rows: Array<[string, string]>;
-    total?: [string, string];
-    totals?: Array<[string, string]>;
-    note?: string;
-  } {
-    const r = show.report;
-    if (kind === 'he') {
-      const he = highExplosiveOverride ?? show.highExplosiveReport;
-      if (!he) {
-        return { title: t('dice.rule.heTitle'), w: 460, h: 250, rows: [] };
-      }
-      if (he.effectDice === undefined
-        && he.destroyThreshold === undefined
-        && he.armor === undefined) {
-        return {
-          title: t('dice.rule.heTitle'),
-          w: 460,
-          h: 250,
-          rows: [
-            [t('dice.rule.heHitEffect'), t('dice.rule.heAutomaticDestroy')],
-          ],
-        };
-      }
-      const powerModifier = String(-he.highExplosivePower);
-      if (he.armor !== undefined && he.paralyzeThreshold !== undefined) {
-        return {
-          title: t('dice.rule.heTitle'),
-          w: 460,
-          h: 470,
-          rows: [
-            [t('dice.rule.armorLine', { face: this.armorFaceText(he.armorFace) }), String(he.armor)],
-            [t('dice.rule.hePower'), powerModifier],
-            [t('dice.rule.heDestroyModifier'), '+8'],
-            [t('dice.rule.heFireModifier'), '+4'],
-          ],
-          totals: [
-            [t('dice.rule.heDestroyNeed'), String(he.destroyThreshold ?? '-')],
-            [t('dice.rule.heFireNeed'), String(he.fireThreshold ?? '-')],
-            [t('dice.rule.heParalyzeNeed'), String(he.paralyzeThreshold)],
-          ],
-        };
-      }
-      if (he.armor !== undefined && he.fireThreshold !== undefined) {
-        return {
-          title: t('dice.rule.heTitle'),
-          w: 460,
-          h: 390,
-          rows: [
-            [t('dice.rule.armorLine', { face: this.armorFaceText(he.armorFace) }), String(he.armor)],
-            [t('dice.rule.hePower'), powerModifier],
-            [t('dice.rule.heDestroyModifier'), '+2'],
-            [t('dice.rule.heFireModifier'), '-2'],
-          ],
-          totals: [
-            [t('dice.rule.heDestroyNeed'), String(he.destroyThreshold ?? '-')],
-            [t('dice.rule.heFireNeed'), String(he.fireThreshold)],
-          ],
-        };
-      }
-      if (he.armor !== undefined) {
-        return {
-          title: t('dice.rule.heTitle'),
-          w: 460,
-          h: 300,
-          rows: [
-            [t('dice.rule.armorLine', { face: this.armorFaceText(he.armorFace) }), String(he.armor)],
-            [t('dice.rule.hePower'), powerModifier],
-          ],
-          total: [t('dice.rule.heParalyzeNeed'), String(he.effectThreshold ?? '-')],
-        };
-      }
-      const rows: Array<[string, string]> = [[t('dice.rule.heBaseDestroy'), '12']];
-      const totals: Array<[string, string]> = [
-        [t('dice.rule.heDestroyNeed'), String(he.destroyThreshold ?? he.effectThreshold ?? '-')],
-      ];
-      if (he.suppressThreshold !== undefined) {
-        rows.push([t('dice.rule.heBaseSuppress'), String(he.suppressBase ?? 6)]);
-        totals.push([t('dice.rule.heSuppressNeed'), String(he.suppressThreshold)]);
-      }
-      const coverValue = he.infantryCoverValue ?? 0;
-      if (coverValue !== 0) {
-        const coverLabel = he.infantryCoverSource === 'building'
-          ? t('dice.rule.building')
-          : he.infantryCoverSource === 'forest'
-            ? t('terrain.forest')
-            : he.infantryCoverSource === 'trees'
-              ? t('dice.rule.trees')
-              : he.infantryCoverSource === 'friendly_tank'
-                ? t('dice.rule.heTankCover')
-                : t('dice.rule.heCover');
-        rows.push([coverLabel, String(coverValue)]);
-      }
-      if (he.fortificationCoverValue) rows.push([t('dice.rule.heTrenchCover'), String(he.fortificationCoverValue)]);
-      rows.push([t('dice.rule.hePower'), powerModifier]);
-      return {
-        title: t('dice.rule.heTitle'),
-        w: 460,
-        h: 216 + rows.length * 38 + Math.max(0, totals.length - 1) * 22,
-        rows,
-        totals,
-      };
-    }
-    if (kind === 'hit') {
-      const showOpenHatchCommanderHint = show.targetCommanderExposed;
-      const rows: Array<[string, string]> = [];
-      const base = r.hitBreakdown ?? (show.attacker && show.target && this.mission
-        ? hitBreakdown({
-          attacker: show.attacker,
-          target: show.target,
-          map: this.mission.map,
-          theater: this.mission.data.theater,
-          units: this.allUnits(),
-          smokeHexes: this.mission.smokeHexes,
-          weather: this.currentWeather(),
-        })
-        : null);
-      if (base) {
-        const add = (name: string, value: number | undefined) => {
-          if (value !== undefined && value !== 0) rows.push([name, String(value)]);
-        };
-        add(t('dice.rule.distance'), base.distance);
-        add(t(r.shootingPortHit !== undefined
-          ? 'dice.rule.shootingPortValue'
-          : 'dice.rule.targetSize'), base.size);
-        add(t('dice.rule.hedges'), base.hedges);
-        add(t('dice.rule.building'), base.building);
-        add(t('dice.rule.crater'), base.crater);
-        add(t('dice.rule.rockyCover'), base.rocky);
-        add(t('dice.rule.forestCover'), base.forest);
-        add(t('dice.rule.trenchCover'), base.trench);
-        add(t('dice.rule.smoke'), base.smoke);
-        add(t('dice.rule.concealed'), base.concealed);
-        add(t('dice.rule.trees'), base.trees);
-        add(t('dice.rule.rearArc'), base.rearArc);
-        add(t('dice.rule.frontArc'), base.frontArc);
-        add(t('dice.rule.uphill'), base.elevation);
-        add(getLang() === 'zh' ? '雨天' : 'Rain', base.weather);
-        add(getLang() === 'zh' ? '单位等级' : 'Unit rank', base.unitLevel);
-        const namedModifiers = r.hitModifiers ?? [];
-        for (const modifier of namedModifiers) add(t(modifier.labelKey), modifier.value);
-        const namedTotal = namedModifiers.reduce((sum, modifier) => sum + modifier.value, 0);
-        const unexplainedModifier = r.threshold - (base.threshold - (base.actionModifier ?? 0)) - namedTotal;
-        add(t('dice.rule.attackModifier'), unexplainedModifier);
-      }
-      if (rows.length === 0) rows.push([t('dice.rule.hitNeedTitle'), String(r.threshold)]);
-      return {
-        title: t('dice.rule.hitNeedTitle'),
-        w: 410,
-        h: 150 + rows.length * 38 + (showOpenHatchCommanderHint ? 58 : 0),
-        rows,
-        total: [t('dice.rule.total'), String(r.threshold)],
-        note: showOpenHatchCommanderHint ? t('dice.rule.hitDoublesCommanderKiaHint') : undefined,
-      };
-    }
-    if (kind === 'pen') {
-      const armor = r.armor ?? 0;
-      const pen = r.penetration ?? 0;
-      const need = r.penThreshold ?? armor - pen;
-      const hasEffectiveRangeDetails = getGameModeConfig(GameSession.gameMode).effectiveRangePenetration
-        && (!!r.penetrationBreakdown || (!!show.attacker && !!show.target));
-      const penRowCount = (hasEffectiveRangeDetails ? 8 : 3) + ((r.gunMantletArmor ?? 0) > 0 ? 1 : 0);
-      return {
-        title: t('dice.rule.penNeedTitle'),
-        w: 460,
-        // 内容行数决定高度：历史回放没有单位对象时，也以报告中的穿甲快照为准。
-        h: Math.max(250, 132 + penRowCount * 36),
-        rows: [],
-        total: [t('dice.rule.penNeed'), String(need)],
-      };
-    }
-    if (kind === 'crew') {
-      const cc = r.stagedCrewCheck ?? r.crewCheck;
-      const result = cc ? crewDeathLabel(cc).text : t('dice.rule.none');
-      return {
-        title: t('dice.panel.crewTitle'),
-        w: 410,
-        h: 220,
-        rows: [
-          [t('dice.rule.die'), cc ? String(cc.die) : '-'],
-          [t('dice.rule.result'), result],
-        ],
-      };
-    }
-    return { title: t('dice.panel.dmgTitle'), w: 460, h: 430, rows: [] };
+  ): DiceRuleModalSpec {
+    return buildDiceRuleModalSpec(
+      show,
+      kind,
+      {
+        mission: this.mission,
+        allUnits: () => this.allUnits(),
+        currentWeather: () => this.currentWeather(),
+        crewDeathText: cc => crewDeathLabel(cc).text,
+        tFn: t,
+      },
+      highExplosiveOverride,
+    );
   }
 
   private populateDiceRulePen(panel: Node, show: DiceShow, startY: number, panelW: number): number {
-    const report = show.report;
-    const armor = report.armor ?? 0;
-    const gunMantletArmor = Math.max(0, report.gunMantletArmor ?? 0);
-    const baseArmor = armor - gunMantletArmor;
-    const actualPen = report.penetration ?? show.attacker?.stats.penetration ?? 0;
-    const need = report.penThreshold ?? armor - actualPen;
-    const labelX = -panelW * 0.24;
-    const valueX = panelW * 0.28;
-    const labelW = panelW * 0.46;
-    const valueW = panelW * 0.26;
-    let y = startY;
-    const addRow = (label: string, value: string | number, fontSize = 21) => {
-      this.makeBattleModalLabel(panel, label, labelX, y, labelW, 28, fontSize, HUD_TEXT_COLOR);
-      this.makeBattleModalLabel(panel, String(value), valueX, y, valueW, 28, fontSize, HUD_TEXT_COLOR);
-      y -= 36;
-    };
-
-    const showEffectivePen = getGameModeConfig(GameSession.gameMode).effectiveRangePenetration
-      && (!!report.penetrationBreakdown || (!!show.attacker && !!show.target));
-    if (showEffectivePen) {
-      const breakdown = report.penetrationBreakdown
-        ?? effectivePenetrationBreakdown(show.attacker!, show.target!, true);
-      const penetrationBonus = breakdown.penetrationBonus ?? 0;
-      addRow(
-        t(penetrationBonus !== 0 ? 'dice.rule.hvapPen' : 'dice.rule.basePen'),
-        breakdown.basePenetration + penetrationBonus,
-      );
-      addRow(t('dice.rule.effectiveRange'), breakdown.effectiveRange + (breakdown.effectiveRangeBonus ?? 0));
-      addRow(t('dice.rule.distance'), breakdown.distance);
-      addRow(t('dice.rule.rangePenalty'), -breakdown.rangePenalty);
-      this.drawDiceRuleDivider(panel, panelW, y + 16);
-      y -= 10;
-      addRow(t('dice.rule.actualPen'), actualPen);
-      y -= 20;
-    }
-
-    addRow(t('dice.rule.armorLine', { face: this.armorFaceText(report.armorFace) }), baseArmor);
-    if (gunMantletArmor > 0) {
-      addRow(t('dice.rule.gunMantletArmor'), gunMantletArmor);
-    }
-    addRow(t('dice.rule.actualPen'), actualPen);
-    this.drawDiceRuleDivider(panel, panelW, y + 16);
-    y -= 18;
-    addRow(t('dice.rule.penNeed'), need, 22);
-    return y;
+    return populateDiceRulePenView(panel, show, startY, panelW, {
+      makeLabel: (p, text, x, y, w, h, fontSize, color) =>
+        this.makeBattleModalLabel(p, text, x, y, w, h, fontSize, color),
+      drawDivider: (p, w, y) => this.drawDiceRuleDivider(p, w, y),
+      textColor: HUD_TEXT_COLOR,
+    });
   }
 
   private populateDiceRuleDamage(panel: Node, show: DiceShow, startY: number, panelW: number): number {
@@ -29004,22 +25303,11 @@ export class BattleScene extends Component {
   }
 
   private armorFaceText(face: AttackReport['armorFace']): string {
-    switch (face) {
-      case 'front': return t('dice.rule.faceFront');
-      case 'frontSide': return t('dice.rule.faceFrontSide');
-      case 'rearSide': return t('dice.rule.faceRearSide');
-      case 'rear': return t('dice.rule.faceRear');
-      default: return t('dice.rule.faceTarget');
-    }
+    return formatArmorFaceText(face, t);
   }
 
   private damageCheckTypeText(type: NonNullable<AttackReport['damageCheckType']>): string {
-    switch (type) {
-      case 'front': return t('dice.rule.faceFront');
-      case 'right': return t('dice.rule.faceRight');
-      case 'left': return t('dice.rule.faceLeft');
-      case 'rear': return t('dice.rule.faceRear');
-    }
+    return formatDamageCheckTypeText(type, t);
   }
 
   private damageTargetClassForRule(show: DiceShow): DamageTargetClass | null {
@@ -29034,12 +25322,7 @@ export class BattleScene extends Component {
   }
 
   private damageTargetClassText(targetClass: DamageTargetClass): string {
-    switch (targetClass) {
-      case 'protagonist': return unitDisplayName(this.mission.playerTank.kind);
-      case 'german_tank': return t('dice.rule.germanTank');
-      case 'us_tank': return t('dice.rule.usTank');
-      case 'destroyed': return t('dice.rule.destroyedTarget');
-    }
+    return formatDamageTargetClassText(targetClass, this.mission.playerTank.kind, unitDisplayName, t);
   }
 
   private damageTableEntryText(targetClass: DamageTargetClass, type: NonNullable<AttackReport['damageCheckType']>, die: number): string {
@@ -29053,23 +25336,16 @@ export class BattleScene extends Component {
   }
 
   private damageTableEffectText(effect: DamageTableEffect): string {
-    if (effect.kind === 'crew') {
-      const roles = (effect.crew ?? []).map(role => crewRoleName({
-        commander: 1,
-        loader: 3,
-        gunner: 2,
-        driver: 4,
-        coDriver: 5,
-      }[role] ?? 1)).join('|');
-      return t('dice.rule.crewEffect', { roles });
-    }
-    if (effect.kind === 'fire') return t('dmg.outcome.fire');
-    return damageEffectLabel(effect.kind as DamageEffect).text;
+    return formatDamageTableEffectText(effect, crewRoleName, e => damageEffectLabel(e).text, t);
   }
 
   /** 在 panel 下挂一个带白底黑边的骰子方块 + 内部点数 Label，返回 Label 便于后续 setString。 */
   private makeDiceShowConfirmButton(parent: Node, x: number, y: number): Node {
     const W = 200, H = 44;
+    const confirm = () => {
+      if (!this.combatLogReplayOpen) this.playtest?.add('confirm_result', this.playtestMoment(), { result: 'dice_show' });
+      this.finalizeDiceShow(false);
+    };
     const btn = this.makeBattleRectButton(
       parent,
       x,
@@ -29077,7 +25353,7 @@ export class BattleScene extends Component {
       W,
       H,
       BATTLE_BTN_ACCENT,
-      () => this.finalizeDiceShow(false),
+      confirm,
     );
     const lab = this.makeBattleModalLabel(
       btn.node,
@@ -29089,7 +25365,7 @@ export class BattleScene extends Component {
       22,
       Color.WHITE,
     );
-    this.mirrorBattleModalButtonLabel(lab, () => this.finalizeDiceShow(false));
+    this.mirrorBattleModalButtonLabel(lab, confirm);
     return btn.node;
   }
 
@@ -30257,41 +26533,9 @@ export class BattleScene extends Component {
 
     const w = 460;
     const h = 430;
-    const root = new Node('FireCheckRuleModal');
-    root.layer = this.node.layer;
-    root.addComponent(UITransform).setContentSize(CANVAS_W, CANVAS_H);
-    const host = ui.root.parent ?? ui.root;
-    host.addChild(root);
-    root.setSiblingIndex(host.children.length - 1);
-
-    const { node: backdrop } = createAdaptiveFullscreenMask(
-      root,
-      'Backdrop',
-      new Color(0, 0, 0, 70),
-      UI_ROOT_SCALE,
+    const { root, panel } = this.createDiceRuleReference(
+      ui.root, 'FireCheckRuleModal', t('fireCheck.ruleTitle'), w, h, () => this.closeFireCheckRuleModal(),
     );
-    backdrop.on(Node.EventType.TOUCH_END, (ev: EventTouch) => {
-      this.closeFireCheckRuleModal();
-      ev.propagationStopped = true;
-    }, this);
-
-    const panel = new Node('Panel');
-    panel.layer = this.node.layer;
-    panel.addComponent(UITransform).setContentSize(w, h);
-    panel.setPosition(0, 30, 0);
-    const pg = panel.addComponent(Graphics);
-    drawDicePopupPanel(pg, w, h, MODAL_PANEL_BG, MODAL_PANEL_BORDER);
-    panel.on(Node.EventType.TOUCH_END, (ev: EventTouch) => { ev.propagationStopped = true; }, this);
-    root.addChild(panel);
-
-    const titleLab = this.makeBattleModalLabel(panel, t('fireCheck.ruleTitle'), 0, h / 2 - 34, w - 86, 34, 24, HUD_TEXT_COLOR);
-    titleLab.enableOutline = true;
-    titleLab.outlineColor = BATTLE_MODAL_TEXT_OUTLINE;
-    titleLab.outlineWidth = 2;
-    const close = this.makeBattleRectButton(panel, w / 2 - 28, h / 2 - 24, 34, 34, MODAL_CLOSE_BG,
-      () => this.closeFireCheckRuleModal());
-    const closeLab = this.makeBattleModalLabel(close.node, 'X', 0, 0, 34, 34, 22, HUD_TEXT_COLOR);
-    this.mirrorBattleModalButtonLabel(closeLab, () => this.closeFireCheckRuleModal());
 
     const dieX = -w * 0.32;
     const textX = w * 0.14;
@@ -30320,41 +26564,9 @@ export class BattleScene extends Component {
 
     const w = 460;
     const h = 430;
-    const root = new Node('FireCheckCrewRuleModal');
-    root.layer = this.node.layer;
-    root.addComponent(UITransform).setContentSize(CANVAS_W, CANVAS_H);
-    const host = ui.root.parent ?? ui.root;
-    host.addChild(root);
-    root.setSiblingIndex(host.children.length - 1);
-
-    const { node: backdrop } = createAdaptiveFullscreenMask(
-      root,
-      'Backdrop',
-      new Color(0, 0, 0, 70),
-      UI_ROOT_SCALE,
+    const { root, panel } = this.createDiceRuleReference(
+      ui.root, 'FireCheckCrewRuleModal', t('fireCheck.crewRuleTitle'), w, h, () => this.closeFireCheckRuleModal(),
     );
-    backdrop.on(Node.EventType.TOUCH_END, (ev: EventTouch) => {
-      this.closeFireCheckRuleModal();
-      ev.propagationStopped = true;
-    }, this);
-
-    const panel = new Node('Panel');
-    panel.layer = this.node.layer;
-    panel.addComponent(UITransform).setContentSize(w, h);
-    panel.setPosition(0, 30, 0);
-    const pg = panel.addComponent(Graphics);
-    drawDicePopupPanel(pg, w, h, MODAL_PANEL_BG, MODAL_PANEL_BORDER);
-    panel.on(Node.EventType.TOUCH_END, (ev: EventTouch) => { ev.propagationStopped = true; }, this);
-    root.addChild(panel);
-
-    const titleLab = this.makeBattleModalLabel(panel, t('fireCheck.crewRuleTitle'), 0, h / 2 - 34, w - 86, 34, 24, HUD_TEXT_COLOR);
-    titleLab.enableOutline = true;
-    titleLab.outlineColor = BATTLE_MODAL_TEXT_OUTLINE;
-    titleLab.outlineWidth = 2;
-    const close = this.makeBattleRectButton(panel, w / 2 - 28, h / 2 - 24, 34, 34, MODAL_CLOSE_BG,
-      () => this.closeFireCheckRuleModal());
-    const closeLab = this.makeBattleModalLabel(close.node, 'X', 0, 0, 34, 34, 22, HUD_TEXT_COLOR);
-    this.mirrorBattleModalButtonLabel(closeLab, () => this.closeFireCheckRuleModal());
 
     const dieX = -w * 0.32;
     const textX = w * 0.14;
@@ -30529,6 +26741,7 @@ export class BattleScene extends Component {
       this.finishCombatLogReplay();
       return;
     }
+    this.playtest?.add('confirm_result', this.playtestMoment(), { result: 'fire_check' });
     const replay: CombatLogReplay = {
       kind: 'fire', dice: [...ui.allDice], introKey: ui.introKey,
       introParams: { ...ui.introParams }, bodyText: ui.bodyText,
@@ -30724,6 +26937,7 @@ export class BattleScene extends Component {
     if (!this.mission || ui.applied) return;
     ui.applied = true;
     this.mission.usCasualties = (this.mission.usCasualties ?? 0) + ui.hits;
+    this.turnReport?.observe(this.turn, 'event');
     this.battleLogI18n('battleLog.usCasualtyCheck', {
       dice: ui.dice.length > 0 ? ui.dice.join('+') : '-',
       hits: ui.hits,
@@ -30751,6 +26965,7 @@ export class BattleScene extends Component {
       this.finishCombatLogReplay();
       return;
     }
+    this.playtest?.add('confirm_result', this.playtestMoment(), { result: 'casualty_check' });
     this.applyUsCasualtyEventUI(ui);
     this.destroyUsCasualtyEventUI();
     if (this.outcome !== 'ongoing') {
@@ -30840,6 +27055,7 @@ export class BattleScene extends Component {
 
   private finishTurnEvent(): void {
     if (this.pauseAIFlowForCombatLogReplay(() => this.finishTurnEvent())) return;
+    this.turnReport?.observe(this.turn, 'event');
     const next = this.roundEventDone;
     this.roundEventDone = null;
     if (next) {
@@ -31516,6 +27732,7 @@ export class BattleScene extends Component {
       this.finishCombatLogReplay();
       return;
     }
+    this.playtest?.add('confirm_result', this.playtestMoment(), { result: 'turn_end_event' });
     const sum = ui.primaryDice.reduce((a, b) => a + b, 0);
     this.battleLogI18n('battleLog.turnEndResult', {
       dice: ui.primaryDice.join('+'), result: ui.effectName,
@@ -31533,6 +27750,7 @@ export class BattleScene extends Component {
     if (body) this.battleLog(`[回合结束] ${body}`);
 
     this.applyTurnEndEventEffects(ui, () => {
+      this.turnReport?.observe(this.turn, 'event', ui.effectKey);
       this.destroyTurnEndEventUI();
       this.finishTurnEvent();
     });
@@ -31540,6 +27758,9 @@ export class BattleScene extends Component {
 
   private applyTurnEndEventEffects(ui: NonNullable<BattleScene['turnEndEventUI']>, onDone: () => void): void {
     if (ui.effectApplied) { onDone(); return; }
+    if (this.playtest && this.campaignUpgradeIds?.length) {
+      observeUpgradeEvent(this.playtest, this.playtestMoment(), this.campaignUpgradeIds, ui.bodyKey);
+    }
     const applyFn = ui.effectApplied ? () => {} : ui.apply;
     const truckSegments = ui.germanTruckMoveSegments;
     const tankReinforceMove = ui.tankReinforceMove;

@@ -24,7 +24,8 @@ class EffectNode {
 class EffectTransform { setContentSize() {} }
 class EffectSprite { static SizeMode = { CUSTOM: 1 }; }
 const Scene = require('./helpers/BattleSceneMethods.cjs')([
-  'tryTurnSherman', 'tryDoublesCoDriverTurn', 'tryDriveSherman', 'findMoveBlocker', 'canTwoHexTurn', 'isPlayerTurnEvacuation', 'unitsOnTileAxial',
+  'tryTurnSherman', 'tryDoublesCoDriverTurn', 'tryDriveSherman', 'findMoveBlocker', 'visibleMoveBlockerReason', 'playerDrivePlan',
+  'canTwoHexTurn', 'isPlayerTurnEvacuation', 'unitsOnTileAxial',
   'interpolatedPos', 'directionScreenAngle', 'tankMachineGunSelection', 'tankMachineGunContext', 'rollHighExplosiveCollateralResults',
   'spawnRepairIndicator', 'advanceRepairIndicators', 'beginCampaignAutoEvac', 'playerTankEvacVisibilityExtension',
   'advanceTankMoveTime',
@@ -74,6 +75,7 @@ function sceneFixture() {
   Object.assign(scene, { mission: { map, sherman:unit, playerTank:unit, allies:[], enemies:[], smokeHexes:new Set(), data:{objective:{type:'destroy_all_enemies'}} },
     moveDuration:0.3, phaseDice:[{pip:4,used:false}], dieStep:()=> 'movement', currentWeather:()=> 'sunny',
     allUnits:()=>[unit,...scene.mission.allies,...scene.mission.enemies],
+    isHexVisible: () => true, isUnitVisible: () => true, areUnitsOnSameSide: (a, b) => a.sideId === b.sideId,
     canMoveToBattleTile: p=>map.has(p), isBlockingMoveOccupant: (m,o)=>!o.destroyed && !rules.isFootUnit(o),
     usePhaseDice: indices=>indices.forEach(i=>scene.phaseDice[i].used=true), closeDiePopover:noop,
     breakConcealment:noop, refreshPhaseUI:noop,updateHUD:noop,redraw:noop,battleLogI18n:noop,spawnFloater:noop,
@@ -239,10 +241,13 @@ test('player turns move the front anchor; blocked turns retain the action die', 
 test('player reverse rejects water or vehicles in the new rear hex before consuming a die', () => {
   for(const blocker of ['water','tank']) {
     const {scene,map}=sceneFixture();scene.phaseDice[0].pip=1;
+    const messages = [];
+    scene.spawnFloater = (_q, _r, text) => messages.push(text);
     if(blocker==='water')map.get({q:-2,r:0}).terrain='water';
     else scene.mission.enemies.push(tank('tiger',{q:-2,r:0},'enemy'));
     scene.tryDriveSherman(0,-1);
     assert.equal(scene.phaseDice[0].used,false,blocker);assert.equal(scene.anim,undefined,blocker);
+    assert.deepEqual(messages, [blocker === 'water' ? 'floater.blockedTerrain' : 'floater.occupied']);
   }
   const {scene}=sceneFixture();scene.phaseDice[0].pip=1;scene.tryDriveSherman(0,-1);
   assert.equal(scene.phaseDice[0].used,true);assert.deepEqual([scene.anim.toQ,scene.anim.toR],[-1,0]);

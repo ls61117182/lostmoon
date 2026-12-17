@@ -1,5 +1,3 @@
-import { BUILD_FEATURES } from './BuildProfile';
-
 export type GameMode = 'classic' | 'hardcore';
 
 export interface GameModeConfig {
@@ -35,13 +33,15 @@ export interface GameModeConfig {
   enemyActionTableProfile: 'standard';
 }
 
-export const DEFAULT_GAME_MODE: GameMode = BUILD_FEATURES.gameModeSelection ? 'classic' : 'hardcore';
+export const DEFAULT_GAME_MODE: GameMode = 'hardcore';
 
-export function normalizeSelectedGameMode(value: unknown): GameMode {
-  if (!BUILD_FEATURES.gameModeSelection) return 'hardcore';
-  // Migrate the former test profile to the new Hardcore rules.
-  if (value === 'test') return 'hardcore';
-  return isGameMode(value) ? value : DEFAULT_GAME_MODE;
+export function normalizeSelectedGameMode(_value: unknown): GameMode {
+  return DEFAULT_GAME_MODE;
+}
+
+/** Inspect the original save marker before normalizing the live session mode. */
+export function requiresHardcoreRestart(savedMode: unknown): boolean {
+  return savedMode !== 'hardcore' && savedMode !== 'test';
 }
 
 const GAME_MODE_CONFIGS: Record<GameMode, GameModeConfig> = {

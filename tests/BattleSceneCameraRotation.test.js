@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const sceneMethods = require('./helpers/BattleSceneMethods.cjs');
+const { pickBattlefieldTile } = sceneMethods.cameraGeometry;
 
 const offsetToAxial = ({ col, row }) => ({ q: col - Math.floor(row / 2), r: row });
 const axialToPixel = ({ q, r }, size) => ({ x: Math.sqrt(3) * size * (q + r / 2), y: 1.5 * size * r });
@@ -60,7 +61,13 @@ for (const tile of tiles) {
   assert.equal(scene.pickTileAtScreenUi({ getUILocation: () => ui }), tile, 'rotated clicks select the original logical tile');
 }
 assert.equal(scene.pickTileAtScreenUi({ getUILocation: () => ({ x: 10000, y: 10000 }) }), null);
-console.log('BattleScene camera rotation test passed');
+const firstTile = tiles[0];
+const firstCenter = scene.project(firstTile.pos.q, firstTile.pos.r);
+const project = ({ q, r }) => scene.project(q, r);
+assert.equal(pickBattlefieldTile([firstTile], firstCenter, scene.hexSize, project), firstTile);
+assert.equal(pickBattlefieldTile([firstTile], { x: firstCenter.x + 30, y: firstCenter.y + 25 },
+  scene.hexSize, project), null, 'the empty corner inside the radius is outside the hex');
+assert.equal(pickBattlefieldTile([], firstCenter, scene.hexSize, project), null);
 
 const labelNode = { setPosition(x, y) { this.position = { x, y }; } };
 scene.positionMapScreenNode(labelNode, 100, 200, 10, -30);
@@ -88,7 +95,7 @@ assert.deepEqual(calls, [
 assert.equal(graphics.fillColor, 'test', 'style writes reach the actual Graphics component');
 const mapFloater = { parent: scene.mapNode, setPosition(x, y) { this.position = { x, y }; }, destroy() {} };
 const hudFloater = { parent: {}, setPosition(x, y) { this.position = { x, y }; }, destroy() {} };
-scene.floaters = [mapFloater, hudFloater].map(node => ({ node, label: {},
+scene.floaters = [mapFloater, hudFloater].map(node => ({ node, label: { color: new Color(255, 255, 255, 255) },
   baseX: 100, baseY: 200, baseR: 255, baseG: 255, baseB: 255, t: 0, dur: 1, rise: 40 }));
 scene.advanceFloaters(0.5);
 assert.deepEqual(mapFloater.position, { x: 120, y: 200 }, 'map floater rises toward screen-up');
@@ -98,3 +105,5 @@ scene.positionMapScreenNode(labelNode, 100, 200, 10, -30);
 assert.deepEqual({ ...labelNode.position }, { x: 110, y: 170 });
 assert.equal(labelNode.angle, 0, 'pooled labels reset in normal missions');
 assert.equal(scene.screenAlignedMapGraphics(graphics, 100, 200), graphics);
+
+console.log('BattleScene camera rotation test passed');

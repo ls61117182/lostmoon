@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>孤胆谢尔曼 · 骰运补救对照</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101915;color:#edf0e4;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1120px,94%);margin:30px auto}header,.row,.controls,.hand{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+header{justify-content:space-between;border-bottom:1px solid #485b50;padding-bottom:16px}a,.gold,small{color:#e9c681}
+h1,h2,p{margin:0}h1{font-size:28px}h2{font-size:19px;font-weight:600;margin-bottom:12px}p{color:#c0cbbf;font-size:14px}
+section{padding:22px;background:#1a2821;border:1px solid #384a3f;border-radius:10px;margin:18px 0}
+.controls{gap:18px;margin-top:14px}button,select{font:inherit;color:inherit;cursor:pointer;background:#273b32;border:1px solid #597060;border-radius:6px;padding:5px 10px}
+input{accent-color:#f6ce87}button:hover,select:hover{border-color:#ffd88d}button:focus-visible,select:focus-visible{outline:2px solid #efca81}
+.hand{min-height:68px;margin:8px 0}.die{display:grid;grid-template-columns:repeat(3,9px);gap:6px;padding:10px;background:#344b4a;border-color:#869893;box-shadow:0 3px 0 #111b17}
+.die i{width:9px;height:9px;border-radius:50%}.die .on{background:#f2e9cc}.die:active{transform:translateY(2px)}
+.row{justify-content:space-between}.box{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
+.card{background:#121e19;padding:13px 16px;border-radius:6px;border-left:3px solid var(--tone)}.card b,.bar b{color:var(--tone)}
+.card p{margin-top:5px}.bar{display:grid;grid-template-columns:96px 1fr 78px 94px;align-items:center;gap:14px;margin:12px 0}
+.track{background:#334039;height:17px;border-radius:4px;overflow:hidden}.track div{height:100%;background:var(--tone)}
+.bar b,.bar small{text-align:right}.bar small{color:#b9cbbc}footer{margin-bottom:36px}footer p{margin:7px 0}
+@media(max-width:690px){.box{grid-template-columns:1fr}.bar{grid-template-columns:76px 1fr 62px;gap:7px}.bar small{display:none}section{padding:15px}.hand{gap:6px}.die{gap:3px;padding:7px}h1{font-size:22px}}
+</style>
+<main>
+<header><div><small>孤胆谢尔曼　/　试验 13　·　离线推演</small><h1>这一盘能前进一格吗？</h1></div><a href="PlaytestAnalysis.html#relief">查看试玩回访 →</a></header>
+<section>
+<div class="row"><h2>选择当前移动骰</h2><button id="reset">恢复示例</button></div>
+<p>点击骰子切换点数。假设前方可通行、车辆状态正常，只比较移动骰能否支付一次前进。</p>
+<div class="hand" id="hand"></div>
+<div class="controls">
+<label>本轮骰数 <select id="count"></select></label>
+<label>C 上轮保留 <select id="carry"></select></label>
+<label><input type="checkbox" id="gear"> 改进变速箱</label>
+<label><input type="checkbox" id="noDriver"> 驾驶员不可用</label>
+</div>
+<div id="plans" class="box" aria-live="polite"></div>
+</section>
+<section>
+<h2 id="title"></h2>
+<p>下方穷举相同数量的公平六面骰。每种方案独立计算，原规则能前进就不额外付骰。右栏为相对原规则增加的百分点。</p>
+<div id="bars"></div><p id="summary" class="gold"></p>
+</section>
+<footer>
+<h2>怎样解读</h2>
+<p>原规则下，移动 5 或 6 可以前进。改进变速箱还允许用 1。驾驶员可用时，同点对子也能支付前进。关闭驾驶员只改变对子资格，骰子数量保持不变。</p>
+<p>C 假定上轮已放弃使用所选骰，额外带入本轮。数值没有扣除上轮机会成本。B 和 A 都先花一颗，另一颗微调或重投一次。可以用调整后的骰子与余骰组成对子。重投前选定支付与目标，六个结果等概率。</p>
+<p>此处不模拟转向后的路线、地形、杂项阶段或玩家偏好。图表展示支付机会，不代表胜率或实际受困率。微调和重投仅供推演，游戏规则保持不变。</p>
+</footer>
+</main>
+<script src="diceRelief.js"></script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n};
+const pct=(part,total)=>(100*part/total).toFixed(2)+'%';
+const variants=[['base','原规则','#bdcbbd'],['carry','C 储备','#f0c16f'],['adjust','B 微调','#93c9ac'],['reroll','A 重投','#95bfea']];
+const faces=[[],[4],[0,8],[0,4,8],[0,2,6,8],[0,2,4,6,8],[0,2,3,5,6,8]];
+let dice=[1,2,3];
+for(let i=1;i<=6;i++){$('count').add(new Option(i+' 颗',i));$('carry').add(new Option(i+' 点',i))}
+$('carry').add(new Option('不保留',0));
+function payment(hand,gear){
+ const single=hand.find(n=>n>=5||(gear&&n===1));
+ if(single)return '用 '+single+' 点单骰前进。';
+ const pair=hand.find((p,i)=>hand.indexOf(p)!==i);
+ return '用 '+pair+'＋'+pair+' 的对子前进。';
+}
+function render(){
+ const rules={reserve:Number($('carry').value)||null,gear:$('gear').checked,noDriver:$('noDriver').checked};
+ const {scores,plans}=DiceRelief.compare(dice,rules);
+ const all=DiceRelief.enumerate(dice.length,rules);
+ const describe=(key)=>{
+  if(key==='carry'&&rules.reserve)return '上轮保留 '+rules.reserve+' 点。'+(scores.carry?payment([...dice,rules.reserve],rules.gear):'仍不能前进。');
+  if(scores.base)return payment(dice,rules.gear);
+  if(key==='base'||key==='carry')return '没有能支付前进的单骰或对子。';
+  if(dice.length<2)return '少于两颗，无法支付。';
+  const p=plans[key];
+  if(!p)return '花一颗后，剩下的骰子即使调整也无法前进。';
+  const prefix='花掉第 '+(p.cost+1)+' 颗（'+dice[p.cost]+' 点），';
+  if(key==='reroll')return prefix+'重投第 '+(p.target+1)+' 颗。掷出 '+p.wins.join('、')+' 可前进。';
+  return prefix+'把第 '+(p.target+1)+' 颗从 '+dice[p.target]+' 改为 '+p.result+'。'+payment(dice.map((n,i)=>i===p.target?p.result:n).filter((_,i)=>i!==p.cost),rules.gear);
+ };
+ $('plans').replaceChildren();$('bars').replaceChildren();
+ for (const [key,name,tone] of variants){
+  const card=el('div',null,'card'),row=el('div',null,'row');
+  card.style.setProperty('--tone',tone);
+  row.append(el('strong',name),el('b',scores[key]===6?'可以前进':scores[key]===0?'不能前进':scores[key]+' / 6 能前进'));
+  card.append(row,el('p',describe(key)));$('plans').append(card);
+  const bar=el('div',null,'bar'),track=el('div',null,'track'),line=el('div');
+  bar.style.setProperty('--tone',tone);
+  line.style.width=pct(all.totals[key],all.denominator);track.append(line);
+  const delta=100*(all.totals[key]-all.totals.base)/all.denominator;
+  bar.append(el('span',name),track,el('b',line.style.width),el('small',key==='base'?'基准':'+'+delta.toFixed(2)+' 个点'));$('bars').append(bar);
+ }
+ $('title').textContent=dice.length+' 颗移动骰 · 全部 '+all.hands+' 种有序结果';
+ const misses=all.hands-all.totals.base/6;
+ $('summary').textContent=misses?'原规则有 '+misses+' 种结果不能直接前进。微调可覆盖其中 '+(all.totals.adjust-all.totals.base)/6+' 种。':'原规则已覆盖所有结果，没有额外收益。';
+}
+function hand(){
+ $('hand').replaceChildren();
+ dice.forEach((pip,i)=>{
+  const btn=el('button',null,'die');
+  btn.setAttribute('aria-label','第 '+(i+1)+' 颗，'+pip+' 点，点击加一点');
+  for(let k=0;k<9;k++)btn.append(el('i',null,faces[pip].includes(k)?'on':''));
+  btn.onclick=()=>{dice[i]=pip%6+1;hand();$('hand').children[i].focus()};$('hand').append(btn)
+ });
+ render()
+}
+function reset(){dice=[1,2,3];$('count').value=3;$('carry').value=2;$('gear').checked=$('noDriver').checked=false;hand()}
+$('count').onchange=()=>{const n=Number($('count').value);dice=Array.from({length:n},(_,i)=>dice[i]??i+1);hand()};
+for(const key of ['gear','noDriver','carry'])$(key).onchange=render;
+$('reset').onclick=reset;reset()
+</script>
+</html>

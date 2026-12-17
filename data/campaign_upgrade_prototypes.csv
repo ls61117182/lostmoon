@@ -1,0 +1,4 @@
+﻿id,nameKey,descriptionKey
+adjacent_move,campaignUpgrade.adjacentMove.name,campaignUpgrade.adjacentMove.description
+paired_refund,campaignUpgrade.pairedRefund.name,campaignUpgrade.pairedRefund.description
+chosen_reserve,campaignUpgrade.chosenReserve.name,campaignUpgrade.chosenReserve.description

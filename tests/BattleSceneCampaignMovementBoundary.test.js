@@ -13,35 +13,40 @@ assert(
   'BattleScene should centralize the normal battle tile movement check',
 );
 
-const drawDriveCandidates = battleScene.match(/private\s+drawDriveCandidates\s*\(\)\s*{[\s\S]*?\n  }\n\n/);
-assert(drawDriveCandidates, 'drawDriveCandidates() should be found');
-assert(
-  drawDriveCandidates[0].includes('this.canMoveToBattleTile(pos)'),
-  'Drive preview should mark non-current campaign segment destinations as blocked',
-);
-assert(
-  drawDriveCandidates[0].indexOf('isPlayerTankEvacDrive') < drawDriveCandidates[0].indexOf('this.canMoveToBattleTile(pos)'),
-  'Drive preview should preserve the objective exit exception before blocking other segment movement',
-);
+// Preview, normal movement and doubles now share one plan. Exercise both branches.
+const Scene = require('./helpers/BattleSceneMethods.cjs')(['playerDrivePlan', 'driveActionUnavailable'], {
+  GameSession: { isPvp: false }, neighbor: () => ({ q: 2, r: 0 }),
+  isPlayerTankEvacDrive: (mission, from, facing, sign, to, options) => mission.evac && options.canExitTo(to),
+  t: key => key,
+});
+const scene = Object.assign(new Scene(), {
+  mission: { sherman: { facing: 0, pos: { q: 1, r: 0 } }, map: { get: () => ({}) }, evac: true },
+  isCampaignNextSegmentEntry: p => p.q === 2, canMoveToBattleTile: () => false,
+});
+assert.equal(scene.playerDrivePlan(1, false).evacExit, true);
+assert.equal(scene.driveActionUnavailable(1), null);
+scene.mission.evac = false;
+assert.ok(scene.playerDrivePlan(1, false).reason);
+assert.ok(scene.driveActionUnavailable(1));
 
 const driveActionUnavailable = battleScene.match(/private\s+driveActionUnavailable\s*\([^)]*\)\s*:\s*string\s*\|\s*null\s*{[\s\S]*?\n  }\n\n/);
 assert(driveActionUnavailable, 'driveActionUnavailable() should be found');
 assert(
-  driveActionUnavailable[0].indexOf('isPlayerTankEvacDrive') < driveActionUnavailable[0].indexOf('this.canMoveToBattleTile(to)'),
+  driveActionUnavailable[0].includes('this.playerDrivePlan(dirSign,'),
   'Player drive availability should allow objective exit before applying campaign boundary',
 );
 
 const tryDriveSherman = battleScene.match(/private\s+tryDriveSherman\s*\([^)]*\)\s*{[\s\S]*?\n  }\n\n/);
 assert(tryDriveSherman, 'tryDriveSherman() should be found');
 assert(
-  tryDriveSherman[0].indexOf('isPlayerTankEvacDrive') < tryDriveSherman[0].indexOf('this.canMoveToBattleTile(to)'),
+  tryDriveSherman[0].includes('this.playerDrivePlan(dirSign,'),
   'Player drive execution should allow objective exit before applying campaign boundary',
 );
 
 const doublesDrive = battleScene.match(/private\s+tryDoublesDriverAdvance\s*\([^)]*\)\s*{[\s\S]*?\n  }\n\n/);
 assert(doublesDrive, 'tryDoublesDriverAdvance() should be found');
 assert(
-  doublesDrive[0].indexOf('isPlayerTankEvacDrive') < doublesDrive[0].indexOf('this.canMoveToBattleTile(to)'),
+  doublesDrive[0].includes('this.playerDrivePlan(1, false)'),
   'Doubles drive execution should allow objective exit before applying campaign boundary',
 );
 

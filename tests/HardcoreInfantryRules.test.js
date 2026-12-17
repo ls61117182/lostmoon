@@ -17,8 +17,10 @@ const units = rows.slice(1).map(row => Object.fromEntries(
 const turn = battleScene.match(/private\s+runHardcoreInfantryTurn\s*\([^)]*\)[\s\S]*?\n  }\n\n/);
 assert(turn, 'hardcore infantry should have a deterministic turn path');
 assert(turn[0].includes('selectAIShootTarget'));
-assert(turn[0].indexOf("executeEnemyAction(infantry, 'shoot')")
-  < turn[0].indexOf('findInfantryAIMove'));
+// An accepted radio request can prioritize a legal move. The ordinary fallback still attacks first.
+const fallback = turn[0].slice(turn[0].indexOf('const attackTarget'));
+assert(fallback.includes("executeEnemyAction(infantry, 'shoot')"));
+assert(fallback.indexOf("executeEnemyAction(infantry, 'shoot')") < fallback.indexOf('findInfantryAIMove'));
 assert(turn[0].includes("executeEnemyAction(infantry, 'infantry_move')"));
 
 const beginTurn = battleScene.match(/private\s+beginCurrentEnemyTurn\s*\([^)]*\)[\s\S]*?\n  }\n\n/);
@@ -71,7 +73,7 @@ assert.match(body, /terrain === 'rocky' \|\| tile\.hasBuilding \|\| tile\.terrai
 assert.match(battleScene, /if \(priority < 4\) return priority[\s\S]*?!unit\.suppressed[\s\S]*?return adjacentToUnsuppressedHostileInfantry \? null : priority/,
   'only ordinary terrain should be rejected beside hostile infantry');
 assert.match(battleScene, /const currentPriority = this\.infantryMoveHexPriority\(enemy, enemy\.pos, currentTile\)/);
-assert.match(battleScene, /const preserveCurrentPriority = currentDist <= 2/,
+assert.match(battleScene, /const preserveCurrentPriority = order\s*\? this\.aiTargetsFor\(enemy\)[\s\S]*?hexDistance\(enemy.pos, u.pos\) <= 2\)\s*: currentDist <= 2/,
   'infantry should only preserve its current terrain priority when an enemy is within two hexes');
 assert.match(battleScene, /if \(preserveCurrentPriority && priority > currentPriority\) continue/,
   'nearby infantry must only move to an equal-or-higher-priority hex');

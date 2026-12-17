@@ -387,11 +387,15 @@ assert.match(battleSceneSource,
 assert.match(battleSceneSource,
   /if \(hit && this\.projectileTraces\.length === traceCount\)[\s\S]*?handleImpact\(pos\.x, pos\.y\)/,
   'HE hits must fall back to immediate synchronized resolution when no tracer can be created');
-assert.match(battleSceneSource,
-  /drawHighExplosiveBlast[\s\S]*?smokeLobes[\s\S]*?pressure ring[\s\S]*?shockProgress/,
+const vfxRendererSource = fs.readFileSync(
+  path.join(__dirname, '..', 'assets', 'scripts', 'view', 'BattleVfxRenderer.ts'),
+  'utf8',
+);
+assert.match(vfxRendererSource,
+  /drawHighExplosiveBlastVfx[\s\S]*?smokeLobes[\s\S]*?pressure ring[\s\S]*?shockProgress/,
   'HE hits must combine fire, smoke/debris, and an expanding pressure ring');
 assert.doesNotMatch(
-  battleSceneSource.match(/private drawProjectilePenetration[\s\S]*?\n  }/)?.[0] ?? '',
+  vfxRendererSource.match(/export function drawProjectilePenetrationVfx[\s\S]*?\n}/)?.[0] ?? '',
   /g\.close\(\)|255, 92, 30/,
   'AP penetration must not reuse the old orange muzzle-flash-shaped cone at the target');
 

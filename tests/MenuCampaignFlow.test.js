@@ -17,12 +17,18 @@ global.localStorage = {
 };
 const core = '../assets/scripts/core/';
 const { GameSession } = require(core + 'GameSession.ts');
-const { CAMPAIGNS } = require(core + 'CampaignDB.ts');
+const { CAMPAIGNS, JUNCTION_ID, NORMANDY_ID, STANDARD_ID } = require(core + 'CampaignDB.ts');
+const { buildStandard, stageResult } = require(core + 'StandardCampaign.ts');
+const { enterCrewStage } = require(core + 'CampaignCrew.ts');
+const { buildNormandy } = require(core + 'NormandyCampaign.ts');
+const { buildJunctionCampaign, chooseRoute } = require(core + 'CampaignRoutes.ts');
 const { stitchCampaignMissions } = require(core + 'CampaignRuntime.ts');
 const { loadMission } = require(core + 'MissionLoader.ts');
 const { RNG } = require(core + 'Dice.ts');
 const { captureSave, applySave } = require(core + 'SaveLoad.ts');
-const { writeActiveSaveRaw, readActiveSaveRaw, getActiveSaveKey } = require(core + 'SaveSlot.ts');
+const { backupLegacyMissionSave, writeActiveSaveRaw, readActiveSaveRaw, getActiveSaveKey } = require(core + 'SaveSlot.ts');
+const { requiresHardcoreRestart } = require(core + 'GameMode.ts');
+const { CustomMissionStore } = require(core + 'CustomMissionStore.ts');
 const { readCampaignRun, writeCampaignRun } = require(core + 'CampaignRunStore.ts');
 const { MenuProgress, getChapterLevels, getRandomMissionLevels } = require(core + 'LevelDB.ts');
 
@@ -31,9 +37,16 @@ function runFor(campaign) {
   GameSession.setGameMode('classic');
   assert.equal(GameSession.selectCampaign(campaign.levelId, campaign.id), true);
   const packages = GameSession.selectedCampaignPackages;
-  const missions = packages ? packages.map(pkg => pkg.mission) : campaign.segments.map(segment =>
+  const fork = campaign.id === JUNCTION_ID ? buildJunctionCampaign(campaign) : null;
+  const demo = campaign.id === STANDARD_ID ? buildStandard(campaign) : campaign.id === NORMANDY_ID ? buildNormandy(campaign) : null;
+  if (demo?.normandy.standard) {
+    demo.normandy.standard.hard = false;
+    demo.normandy.standard.stages.push(stageResult(loadMission(demo.data), 4, null, [], 'wide_tracks', true));
+  }
+  if (demo) demo.normandy.stars.push(0);
+  const missions = fork || demo ? [] : packages ? packages.map(pkg => pkg.mission) : campaign.segments.map(segment =>
     JSON.parse(fs.readFileSync(path.join(__dirname, '../assets/resources', segment.missionPath + '.json'), 'utf8').replace(/^\uFEFF/, '')));
-  const runtime = stitchCampaignMissions(GameSession.selectedCampaign, missions);
+  const runtime = demo ?? (fork ? chooseRoute(fork, fork.junction.routes[0]) : stitchCampaignMissions(GameSession.selectedCampaign, missions));
   const data = runtime.segmentMissionData[1];
   const mission = loadMission(data, new RNG(72));
   mission.sherman.fireLevel = 1;
@@ -42,15 +55,16 @@ function runFor(campaign) {
     movesLeft: 0, attacksLeft: 1, miscDone: true, playerStep: 'attack',
     hatchChangedThisTurn: true, phaseDice: [{ pip: 4, used: true }, { pip: 6, used: false }],
   });
+  if (runtime.normandy?.standard) save.campaignCrew = enterCrewStage(mission.sherman, 2, 72);
   return {
     version: 1, runtime, mission: data, segmentIndex: 1, save, packages,
     upgradeIds: ['wide_tracks', 'commander_ballistic_shield'], chosenSegments: [0, 1],
-    checkpoint: { campaignId: campaign.id, segmentIndex: 1, save },
+    checkpoint: { campaignId: campaign.id, segmentIndex: 1, save, route: runtime.junction?.selected, routeSeed: (runtime.junction ?? runtime.normandy)?.seed },
     commanderShieldAvailable: false, paralyzedProtectionAvailable: false, retainedAttackDiePip: 5,
   };
 }
 
-test('every campaign forces hardcore without changing the saved standalone mode', () => {
+test('campaign and standalone entry both use hardcore with an old classic preference', () => {
   MenuProgress.setGameMode('classic');
   for (const campaign of CAMPAIGNS) {
     GameSession.reset();
@@ -59,11 +73,97 @@ test('every campaign forces hardcore without changing the saved standalone mode'
     assert.equal(GameSession.gameMode, 'hardcore');
     GameSession.setGameMode('classic');
     assert.equal(GameSession.gameMode, 'hardcore');
-    assert.equal(MenuProgress.load().gameMode, 'classic');
+    assert.equal(MenuProgress.load().gameMode, 'hardcore');
     GameSession.selectMission(1, 'missions/mission_01');
     GameSession.setGameMode(MenuProgress.load().gameMode);
-    assert.equal(GameSession.gameMode, 'classic');
+    assert.equal(GameSession.gameMode, 'hardcore');
   }
+});
+
+test('classic Continue backs up the original and its map before offering a Hardcore restart', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../assets/scripts/view/MainMenuScene.ts'), 'utf8');
+  const ast = ts.createSourceFile('MainMenuScene.ts', source, ts.ScriptTarget.Latest, true);
+  const menu = ast.statements.find(node => ts.isClassDeclaration(node) && node.name?.text === 'MainMenuScene');
+  const method = menu.members.find(node => node.name?.getText(ast) === 'onClickContinue');
+  const code = ts.transpileModule(`function continueSave() ${method.body.getText(ast)}`, {}).outputText;
+  const continueSave = new Function(
+    'readSaveSafe', 'getActiveSaveKey', 'readActiveSaveRaw', 'backupLegacyMissionSave', 'CustomMissionStore',
+    'requiresHardcoreRestart', 'GameSession', 't', 'BTN_CONTINUE', 'BTN_LEVEL_COMPLETED', 'TEXT_SUBTITLE', 'TEXT_PRIMARY',
+    `${code}; return continueSave;`,
+  )(JSON.parse, getActiveSaveKey, readActiveSaveRaw, backupLegacyMissionSave, CustomMissionStore,
+    requiresHardcoreRestart, GameSession, key => key);
+  const mission = { id: 'legacy_random', name: 'Legacy map', tiles: [] };
+  const packageId = CustomMissionStore.saveTransient('generated_random_legacy_test', {
+    schemaVersion: 2, mission, turnEndEvents: [],
+  });
+  const original = { gameMode: 'classic', missionId: mission.id,
+    missionSource: { type: 'custom', packageId }, sherman: { kind: 'sherman' }, turn: 4 };
+  const raw = JSON.stringify(original);
+  writeActiveSaveRaw(raw);
+  const backupKey = `${getActiveSaveKey()}:legacy_rules_backups_v1`;
+  let buttons = [];
+  let launches = 0;
+  let errors = 0;
+  const scene = {
+    openModal() {
+      assert.equal(JSON.parse(storage.get(backupKey))[0].raw, raw);
+      return { panel: {} };
+    },
+    closeModal() { buttons = []; },
+    makeLabel() {},
+    makeRectButton(_panel, _x, _y, _w, _h, _color, callback) {
+      buttons.push(callback);
+      return { node: {} };
+    },
+    loadBattleScene() { launches++; },
+    showLegacyRestartError() { errors++; },
+    showSaveUnavailable() { errors++; },
+  };
+  const saveItem = localStorage.setItem;
+  localStorage.setItem = () => { throw new Error('storage full'); };
+  try {
+    continueSave.call(scene);
+    assert.equal(errors, 1);
+    assert.equal(launches, 0);
+    assert.equal(readActiveSaveRaw(), raw);
+  } finally {
+    localStorage.setItem = saveItem;
+  }
+  continueSave.call(scene);
+  const [backup] = JSON.parse(storage.get(backupKey));
+  assert.deepEqual(backup.missionPackage, CustomMissionStore.load(packageId));
+  buttons[0]();
+  assert.equal(launches, 0);
+  assert.equal(readActiveSaveRaw(), raw);
+  continueSave.call(scene);
+  assert.equal(JSON.parse(storage.get(backupKey)).length, 1);
+  buttons[1]();
+  assert.equal(launches, 1);
+  assert.equal(GameSession.gameMode, 'hardcore');
+  assert.equal(GameSession.resumeFromSave, false);
+  assert.deepEqual(GameSession.selectedMissionSource, original.missionSource);
+  assert.equal(readActiveSaveRaw(), raw, 'the battle replaces the active save only when it saves');
+
+  continueSave.call(scene);
+  writeActiveSaveRaw(JSON.stringify({ ...original, turn: 5 }));
+  buttons[1]();
+  assert.equal(launches, 1);
+  assert.equal(errors, 2);
+  for (const gameMode of ['hardcore', 'test']) {
+    writeActiveSaveRaw(JSON.stringify({ ...original, gameMode }));
+    continueSave.call(scene);
+    assert.equal(GameSession.resumeFromSave, true);
+    assert.equal(GameSession.gameMode, 'hardcore');
+  }
+  assert.equal(launches, 3);
+  assert.equal(JSON.parse(storage.get(backupKey)).length, 1);
+
+  writeActiveSaveRaw(raw);
+  CustomMissionStore.saveTransient(packageId, { schemaVersion: 2, mission: { ...mission, id: 'another_map' }, turnEndEvents: [] });
+  continueSave.call(scene);
+  assert.equal(errors, 3);
+  assert.equal(launches, 3);
+  assert.equal(readActiveSaveRaw(), raw);
 });
 
 test('campaign saves survive process state reset with maps, stage, upgrades and used dice intact', () => {
@@ -116,7 +216,9 @@ test('mission catalog exposes fourteen European and twelve Pacific levels plus a
   assert.equal(getChapterLevels('europe').length, 14);
   assert.equal(getChapterLevels('pacific').length, 12);
   const before = new Map(storage);
-  assert.equal(getRandomMissionLevels().length, 6);
+  const random = getRandomMissionLevels();
+  assert.equal(random.filter(level => !level.randomMultiRegion).length, 6);
+  assert.equal(random.filter(level => level.randomMultiRegion).length, 1);
   assert.deepEqual(storage, before);
 });
 

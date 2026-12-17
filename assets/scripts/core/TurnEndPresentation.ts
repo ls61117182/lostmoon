@@ -1,3 +1,5 @@
+import type { TurnEndEffectType, TurnEndEventRow } from './TurnEndEventDB';
+import type { RoundEventConfig } from './types';
 import type { TurnEndExtraDicePhase } from './TurnEndEventApply';
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;
@@ -59,4 +61,54 @@ export function turnEndSummaryKey(bodyKey: string): string {
   if (bodyKey === 'turnEnd.stuka.bombMiss') return 'turnEnd.panel.missSummary';
   if (['turnEnd.stuka.ric', 'turnEnd.mine.ric', 'turnEnd.heavyMortar.ric'].includes(bodyKey)) return 'turnEnd.panel.ricSummary';
   return bodyKey;
+}
+
+/** 回合结束事件表弹窗：效果类型 → lang key */
+const TURN_END_LIST_EFFECT_KEYS: Record<TurnEndEffectType, string> = {
+  none: 'battle.turnEndList.effect.none',
+  sniper: 'battle.turnEndList.effect.sniper',
+  commander_extra: 'battle.turnEndList.effect.commander_extra',
+  infantry_spawn: 'battle.turnEndList.effect.infantry_spawn',
+  adjacent_infantry_fire: 'battle.turnEndList.effect.adjacent_infantry_fire',
+  mechanical_failure: 'battle.turnEndList.effect.mechanical_failure',
+  stuka: 'battle.turnEndList.effect.stuka',
+  panzer3_spawn: 'battle.turnEndList.effect.panzer3_spawn',
+  road_mine: 'battle.turnEndList.effect.road_mine',
+  panzer4_spawn: 'battle.turnEndList.effect.panzer4_spawn',
+  tiger_spawn: 'battle.turnEndList.effect.tiger_spawn',
+  sherman_spawn: 'battle.turnEndList.effect.sherman_spawn',
+  german_truck_move: 'battle.turnEndList.effect.german_truck_move',
+  clear_mine: 'battle.turnEndList.effect.clear_mine',
+  type95_spawn: 'battle.turnEndList.effect.type95_spawn',
+  type97_spawn: 'battle.turnEndList.effect.type97_spawn',
+  heavy_mortar: 'battle.turnEndList.effect.heavy_mortar',
+  airborne_support: 'battle.turnEndList.effect.airborne_support',
+};
+
+export function turnEndListEffectKey(effectType: TurnEndEffectType, theater?: string): string {
+  if (theater === 'pacific' && effectType === 'infantry_spawn') {
+    return 'battle.turnEndList.effect.japanese_infantry_spawn';
+  }
+  return TURN_END_LIST_EFFECT_KEYS[effectType];
+}
+
+export function turnEndReferenceText(
+  rows: readonly TurnEndEventRow[], roundEvents: readonly RoundEventConfig[], theater: string | undefined, t: Translate,
+): { titleText: string; bodyText: string } {
+  const lines = rows.map(row => t('battle.turnEndList.line', {
+    range: row.sumMin === row.sumMax ? String(row.sumMin) : `${row.sumMin}–${row.sumMax}`,
+    effect: t(turnEndListEffectKey(row.effectType, theater)),
+  }));
+  if (!lines.length) lines.push(t('battle.turnEndList.empty'));
+  if (roundEvents.length) {
+    lines.push('', t('roundEvent.title'));
+    for (const event of roundEvents) {
+      lines.push(t('roundEvent.reference', {
+        turns: event.turns == null || event.turns === 'every' ? t('roundEvent.every') : event.turns.join('、'),
+        effect: t(turnEndListEffectKey(event.effectType, theater)),
+        side: t(event.reinforcementSide === 'enemy' ? 'roundEvent.enemy' : 'roundEvent.friendly'),
+      }));
+    }
+  }
+  return { titleText: t('battle.turnEndList.title'), bodyText: lines.join('\n') };
 }

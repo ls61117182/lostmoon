@@ -8,9 +8,24 @@ import { getActiveSaveKey } from './SaveSlot';
 const CAMPAIGN_CHECKPOINT_SUFFIX = ':campaign_checkpoint_v1';
 
 export interface CampaignCheckpoint {
+  route?: 'north' | 'east';
+  routeSeed?: number;
   campaignId: string;
   segmentIndex: number;
   save: SaveData;
+}
+
+export function matchesDeparture(checkpoint: CampaignCheckpoint | null | undefined,
+  runtime: import('./CampaignRuntime').StitchedCampaignData, stage: number, missionId: string, crewSeed?: number
+): checkpoint is CampaignCheckpoint {
+  const data = checkpoint?.save;
+  return !!checkpoint && !!data?.sherman && data.missionId === missionId
+    && Array.isArray(data.enemies) && (data.allies == null || Array.isArray(data.allies))
+    && checkpoint.campaignId === runtime.campaign.id && checkpoint.segmentIndex === stage
+    && checkpoint.route === runtime.junction?.selected
+    && checkpoint.routeSeed === (runtime.junction ?? runtime.normandy)?.seed
+    && (!data.campaignCrew || (data.campaignCrew.stage === stage + 1
+      && (crewSeed == null || data.campaignCrew.seed === crewSeed)));
 }
 
 export function writeCampaignCheckpoint(checkpoint: CampaignCheckpoint): void {

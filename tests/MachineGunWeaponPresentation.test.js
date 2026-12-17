@@ -14,6 +14,7 @@ const noop = () => {};
 let maxRoll = 6;
 const AttackScene = sceneMethods([
   'tryMGAttack', 'tryAIMGAttack', 'startShermanMachineGunAim', 'startEnemyMachineGunAim',
+  'playerWeaponContext', 'playerMGContext', 'playerMGTargetRejection',
 ], { ...traverse, ...require('../assets/scripts/core/TankRiding.ts'), GameSession: { gameMode: 'hardcore' },
   canMGAttack: () => ({ ok: true }), getGameModeConfig: () => ({ expandedTurretDirections: true }),
   markAmbushAction: noop, markAmbushTargeted: noop, finishLockedFireAttack: noop,
@@ -36,7 +37,7 @@ function attackFixture() {
     currentTurretFacingFor: u => u.turretFacing, turretTargetDirection: () => 0,
     startShermanTurretAimDirection: (direction, done) => { actor.turretFacing = direction; done(); },
     beginTurretAimAnim: anim => { anim.unit.turretFacing = anim.to; anim.onDone(); },
-    selectAIMGTarget: () => target, isUnitVisible: () => true, combatLogUnitTone: () => 'enemy',
+    selectAIMGTarget: () => target, isUnitVisible: () => true, isHexVisible: () => true, combatLogUnitTone: () => 'enemy',
     startDiceShow: (r, _a, _t, _done, opts) => { scene.presentation = opts; },
     playMachineGunFireCue: (_a, _t, _hit, weapon) => { scene.directWeapon = weapon; },
     sendPvpActionResult: (_type, details) => { scene.pvpDetails = details; },

@@ -106,8 +106,10 @@ test('HE0 is still lethal; attached crews use base 8 while ordinary infantry ret
 // Execute the scene's real independent rolls and state transitions without loading Cocos.
 const source = ts.createSourceFile('BattleScene.ts', fs.readFileSync('assets/scripts/view/BattleScene.ts', 'utf8'), ts.ScriptTarget.Latest, true);
 const sceneClass = source.statements.find(s => ts.isClassDeclaration(s) && s.name?.text === 'BattleScene');
+const playerGunMethods = ['playerWeaponContext', 'playerMainGunContext', 'playerMainGunTargetRejection'];
 test('ordinary bunker AP preview displays penetration odds and consumes no hit dice', () => {
-  const method = sceneClass.members.find(m => m.name?.getText(source) === 'drawAttackableHighlights').getText(source);
+  const method = ['drawAttackableHighlights', ...playerGunMethods]
+    .map(name => sceneClass.members.find(m => m.name?.getText(source) === name).getText(source)).join('\n');
   const code = ts.transpileModule(`class PreviewScene { ${method} }`, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
   const rules = { expandedTurretDirections: true, effectiveRangePenetration: true, directionalDamageCheck: true, gunMantletArmor: true };
   const PreviewScene = vm.runInNewContext(code + '\nPreviewScene', {
@@ -135,12 +137,12 @@ test('ordinary bunker AP preview displays penetration odds and consumes no hit d
     Object.assign(scene, {
       g: {}, hexSize: 100, selectedGunHitThresholdModifier: 0,
       mission: { sherman: attacker, map, data: {} },
-      playerMainGunHexTargets: () => [target], isUnitVisible: () => true,
+      playerMainGunHexTargets: () => [target], isUnitVisible: () => true, isHexVisible: () => true,
       allUnits: () => [attacker, target], currentWeather: () => undefined,
       campaignMainGunHitThresholdModifier: () => 0, playerMainGunHitThresholdModifierDetails: () => [],
       canTurretReachDirection: () => true, turretTargetDirection: () => 3,
       project: () => ({ x: 0, y: 0 }), canDirectlyAttackUrbanBuilding: () => false,
-      spawnPreviewLabel: (_x, _y, need, probability) => labels.push({ need, probability }),
+      drawShotPreview: (_pos, { checks }) => labels.push({ need: checks[0].threshold, probability: checks[0].probability }),
     });
     scene.drawAttackableHighlights();
     assert.deepEqual(labels, distance <= 4 ? [{ need: expected.threshold, probability: expected.probability }] : [],
@@ -156,7 +158,8 @@ test('direct AT-gun destruction skips the penetration row and ends after the hit
 const names = ['rollHighExplosiveCollateralResults', 'applyHighExplosiveAttackResult', 'atGunController', 'killATGunCrew', 'releaseATGunCrew', 'playerMainGunTargets'];
 const methods = names.map(name => sceneClass.members.find(m => m.name?.getText(source) === name).getText(source));
 const js = ts.transpileModule(`class Scene { ${methods.join('\n')} }`, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
-const Scene = vm.runInNewContext(js + '\nScene', { ...types, ...combat, ...require('../assets/scripts/core/TankRiding.ts'), rollHEAttack: combat.rollHighExplosiveAttack });
+const Scene = vm.runInNewContext(js + '\nScene', { ...types, ...combat, ...require('../assets/scripts/core/UnitFootprint.ts'),
+  ...require('../assets/scripts/core/TankRiding.ts'), rollHEAttack: combat.rollHighExplosiveAttack });
 Scene.prototype.recordSettledBattleAttack = () => {};
 Scene.prototype.recordPlayerBattleKill = () => {};
 test('attached AT-gun crew cannot be targeted directly or revived by crushing the gun', () => {
@@ -197,7 +200,8 @@ test('loading an old direct MG kill neutralizes the still crewed gun', () => {
   assert.equal(crew.attachedToATGunId, undefined);
 });
 test('precision target selection excludes side bunkers; clicking them consumes no dice or ammunition', () => {
-  const methods = ['playerWeaponTargetHexKeys', 'canPlayerMainGunAttack', 'canDirectlyAttackUrbanBuilding', 'tryAttack'].map(name => sceneClass.members.find(m => m.name?.getText(source) === name).getText(source));
+  const methods = ['playerWeaponTargetHexKeys', 'canPlayerMainGunAttack', 'canDirectlyAttackUrbanBuilding', 'tryAttack', ...playerGunMethods]
+    .map(name => sceneClass.members.find(m => m.name?.getText(source) === name).getText(source));
   const code = ts.transpileModule(`class PreviewScene { ${methods.join('\n')} }`, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
   const PreviewScene = vm.runInNewContext(code + '\nPreviewScene', {
     ...types, ...combat, HexMap, GameSession: { gameMode: 'hardcore' },
@@ -213,7 +217,8 @@ test('precision target selection excludes side bunkers; clicking them consumes n
       mission: { sherman: c.attacker, enemies: [c.target], map, data: { theater: 'europe' } },
       selectedMGDieIdx: -1, selectedGunDieIdx: 0, selectedGunDoublesIdx: 1,
       selectedGunHitThresholdModifier: -2, playerStep: 'attack', phaseDice: [{ used: false }, { used: false }],
-      playerMainGunHexTargets: () => [c.target], isUnitVisible: () => true,
+      playerMainGunHexTargets: () => [c.target], isUnitVisible: () => true, isHexVisible: () => true,
+      allUnits: () => [c.attacker, c.target], showGunAimWarning: () => {},
       canTurretReachDirection: () => true, turretTargetDirection: () => 0,
       currentWeather: () => undefined, campaignMainGunHitThresholdModifier: () => -2,
       playerMainGunHitThresholdModifierDetails: () => [], battleLogI18n: () => {}, spawnFloater: () => {},
@@ -235,7 +240,7 @@ test('HE precision rejects automatic-hit targets and preserves bunker slit targe
     assert.equal(combat.canAttack(c).ok, types.isHeavyArtilleryUnit(c.target), kind);
     assert.equal(combat.canAttack({ ...c, precisionFire: false }).ok, true);
   }
-  const methods = ['canDirectlyAttackUrbanBuilding', 'urbanBuildingTarget', 'tryAttackUrbanBuilding']
+  const methods = ['canDirectlyAttackUrbanBuilding', 'urbanBuildingTarget', 'tryAttackUrbanBuilding', ...playerGunMethods]
     .map(name => sceneClass.members.find(m => m.name?.getText(source) === name).getText(source));
   const code = ts.transpileModule(`class BuildingScene { ${methods.join('\n')} }`, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
   const BuildingScene = vm.runInNewContext(code + '\nBuildingScene', {
@@ -248,7 +253,8 @@ test('HE precision rejects automatic-hit targets and preserves bunker slit targe
   Object.assign(scene, {
     mission: { sherman: c.attacker, map, data: {} }, selectedGunHitThresholdModifier: -2,
     selectedGunDieIdx: 0, selectedGunDoublesIdx: 1, phaseDice: [{ used: false }, { used: false }],
-    isHexVisible: () => true, currentWeather: () => undefined,
+    isHexVisible: () => true, currentWeather: () => undefined, allUnits: () => [c.attacker],
+    playerMainGunHitThresholdModifierDetails: () => [],
     canTurretReachDirection: () => true, turretTargetDirection: () => 3,
     hideTurretTargetOverlayForCommittedAction: () => assert.fail('precision building attack committed'),
   });

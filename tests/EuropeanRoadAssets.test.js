@@ -71,8 +71,12 @@ test('road variant choice is stable per mission tile and uses all three variants
 });
 
 test('road building fallback requires actual road clearance', () => {
-  const method = battleScene.match(/private drawBuildingOverlay[\s\S]*?\n  private /)?.[0];
-  assert.ok(method, 'drawBuildingOverlay must exist');
+  const vectorDraw = fs.readFileSync(
+    path.join(__dirname, '..', 'assets', 'scripts', 'view', 'BattleTerrainVectorDraw.ts'),
+    'utf8',
+  );
+  const method = vectorDraw.match(/export function drawBuildingOverlayVector[\s\S]*?\n}\n/)?.[0];
+  assert.ok(method, 'drawBuildingOverlayVector must exist');
   assert.match(method, /europeanRoadSurfaceClearance\(\s*roads/);
   assert.match(method, /roads && bestScore < halfDiag \+ roadPadding/);
   assert.match(method, /if \(!best \|\| \(roads && bestScore < halfDiag \+ roadPadding\)\) continue;[\s\S]*?placed\.push/);

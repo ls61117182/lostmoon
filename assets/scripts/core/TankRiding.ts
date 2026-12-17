@@ -1,4 +1,5 @@
 import { unitOccupiedHexes, unitOccupiesHex, unitRearHex } from './UnitFootprint';
+import { savedVisualRandom } from './SavedVisualRandom';
 import { isAbandonedTank, isFootUnit, isSameSide, isTankUnit, type Unit } from './types';
 
 export function isRidingInfantry(unit: Unit): boolean {
@@ -36,7 +37,7 @@ export function canMountTank(infantry: Unit, tank: Unit, units: readonly Unit[])
     && tankRiders(tank, units).length === 0;
 }
 
-export function mountTank(infantry: Unit, tank: Unit, units: readonly Unit[], random = Math.random): boolean {
+export function mountTank(infantry: Unit, tank: Unit, units: readonly Unit[], random = savedVisualRandom(infantry)): boolean {
   if (!canMountTank(infantry, tank, units)) return false;
   infantry.mountedOnUnitId = tank.id;
   // Presentation randomness is sampled only on boarding, independently of combat dice.

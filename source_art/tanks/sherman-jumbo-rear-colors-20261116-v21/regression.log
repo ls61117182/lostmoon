@@ -1,0 +1,52 @@
+TAP version 13
+# Subtest: sherman: all installed PNGs are the approved pixels, rotated to runtime facing
+ok 1 - sherman: all installed PNGs are the approved pixels, rotated to runtime facing
+  ---
+  duration_ms: 26.856
+  type: 'test'
+  ...
+# Subtest: sherman: exposed ring, wreck footprint and mounted turret agree
+ok 2 - sherman: exposed ring, wreck footprint and mounted turret agree
+  ---
+  duration_ms: 12.1015
+  type: 'test'
+  ...
+# Subtest: sherman76: all installed PNGs are the approved pixels, rotated to runtime facing
+ok 3 - sherman76: all installed PNGs are the approved pixels, rotated to runtime facing
+  ---
+  duration_ms: 20.0029
+  type: 'test'
+  ...
+# Subtest: sherman76: exposed ring, wreck footprint and mounted turret agree
+ok 4 - sherman76: exposed ring, wreck footprint and mounted turret agree
+  ---
+  duration_ms: 10.7653
+  type: 'test'
+  ...
+# Subtest: sherman_jumbo: all installed PNGs are the approved pixels, rotated to runtime facing
+ok 5 - sherman_jumbo: all installed PNGs are the approved pixels, rotated to runtime facing
+  ---
+  duration_ms: 22.1831
+  type: 'test'
+  ...
+# Subtest: sherman_jumbo: exposed ring, wreck footprint and mounted turret agree
+ok 6 - sherman_jumbo: exposed ring, wreck footprint and mounted turret agree
+  ---
+  duration_ms: 9.6439
+  type: 'test'
+  ...
+# Subtest: Sherman family living hull and wreck use identical runtime size in every facing
+ok 7 - Sherman family living hull and wreck use identical runtime size in every facing
+  ---
+  duration_ms: 1.4679
+  type: 'test'
+  ...
+1..7
+# tests 7
+# suites 0
+# pass 7
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 996.5887

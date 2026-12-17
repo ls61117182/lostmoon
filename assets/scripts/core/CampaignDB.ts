@@ -1,5 +1,8 @@
 import type { ChapterId } from './LevelDB';
 
+export const NORMANDY_ID = 'normandy';
+export const STANDARD_ID = 'western_road';
+export const JUNCTION_ID = 'junction_trial';
 export const CAMPAIGN_CHAPTER_ID = 'campaign' as const;
 export const RANDOM_ISLAND_CAMPAIGN_ID = 'random_island' as const;
 export const RANDOM_SNOW_CAMPAIGN_ID = 'random_snow' as const;
@@ -181,6 +184,25 @@ export const CAMPAIGNS: CampaignDefinition[] = [
     generator: 'europe_random_summer',
     autoEvacAfterDestroyAll: true,
     segments: [],
+  },
+  {
+    id: JUNCTION_ID, order: 8, levelId: 8, titleKey: 'campaign.junction.title',
+    missionId: 'campaign_junction', transitionSeconds: 2, stitchDirection: 'horizontal',
+    segments: ['junction', 'route', 'rendezvous'].map(id => ({ id, missionPath: '', sourcePacificMissionId: id })),
+  },
+  {
+    id: NORMANDY_ID, order: 9, levelId: 9, titleKey: 'campaign.normandy.title',
+    missionId: 'normandy_perimeter', transitionSeconds: 2, stitchDirection: 'horizontal',
+    segments: ['normandy_perimeter', 'normandy_village', 'normandy_exit'].map(id => ({
+      id, missionPath: '', sourcePacificMissionId: id,
+    })),
+  },
+  {
+    id: STANDARD_ID, order: 10, levelId: 10, titleKey: 'campaign.standard.title',
+    missionId: 'contact', transitionSeconds: 2, stitchDirection: 'horizontal',
+    segments: ['contact', 'crossing', 'breach', 'rescue', 'finale'].map(id => ({
+      id, missionPath: '', sourcePacificMissionId: id,
+    })),
   },
 ];
 

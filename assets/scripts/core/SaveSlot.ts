@@ -1,6 +1,30 @@
 import { SAVE_KEY } from './SaveLoad';
 import type { SaveData } from './SaveLoad';
-import type { MissionSource } from './CustomMissionStore';
+import type { CustomMissionPackage, MissionSource } from './CustomMissionStore';
+
+interface LegacySaveBackup {
+  raw: string;
+  missionPackage: CustomMissionPackage | null;
+}
+
+/** Save the original bytes and any referenced task package before opening the migration prompt. */
+export function backupLegacyMissionSave(
+  activeKey: string,
+  raw: string,
+  missionPackage: CustomMissionPackage | null,
+): void {
+  if (getActiveSaveKey() !== activeKey || readActiveSaveRaw() !== raw) {
+    throw new Error('The active save changed');
+  }
+  const key = `${activeKey}:legacy_rules_backups_v1`;
+  const backups = JSON.parse(localStorage.getItem(key) ?? '[]') as LegacySaveBackup[];
+  const backup = { raw, missionPackage };
+  const serialized = JSON.stringify(backup);
+  if (backups.some(entry => JSON.stringify(entry) === serialized)) return;
+  const updated = JSON.stringify([...backups, backup]);
+  localStorage.setItem(key, updated);
+  if (localStorage.getItem(key) !== updated) throw new Error('Could not verify the save backup');
+}
 
 const AUTH_SESSION_KEY = 'lone_sherman_auth_session_v1';
 

@@ -5,11 +5,14 @@
 
 import { allEnemiesOfKindDestroyed, liveEnemyCount } from './Objective';
 import { LoadedMission } from './MissionLoader';
-import { isAttachedATGunCrew, MissionObjective, UnitKind } from './types';
+import { AreaGoal, isAttachedATGunCrew, MissionObjective, UnitKind } from './types';
+import { areaGoals, areaLocked, mainCount, type GoalProgress } from './AreaObjectives';
 
 export type ObjHudState = 'locked' | 'active' | 'done';
 
 export type ObjHudTemplate =
+  | { key: 'area'; goal: AreaGoal; status?: GoalProgress; stars?: number; mode?: 'then' | 'any' | 'all'; waiting?: boolean }
+  | { key: 'protect'; ally: number }
   | { key: 'destroyProgress'; unitKind: UnitKind; cur: number; total: number }
   | { key: 'evacFromMark' }
   | { key: 'destroyAllRemaining'; remaining: number }
@@ -64,6 +67,22 @@ export function buildObjectiveHudLines(mission: LoadedMission): ObjHudLine[] {
   };
 
   switch (obj.type) {
+    case 'area': {
+      const plan = obj.area!;
+      const lines = areaGoals(plan).map((goal, i): ObjHudLine => {
+        const status = mission.areaProgress?.goals[i] ?? { streak: 0 };
+        const waiting = areaLocked(plan, mission.areaProgress, i);
+        const closed = waiting || status.skipped || status?.expired || status?.offer === 'declined' || status?.offer === 'missed';
+        return { displayIndex: i + 1, state: status?.completed ? 'done' : closed ? 'locked' : 'active',
+          // Closing to inspect the map does not create a second invitation in the turn report.
+          template: { key: 'area', goal, status: status.offer === 'deferred' ? { ...status, offer: 'pending' } : { ...status },
+            ...(plan.second && i < 2 ? { mode: plan.mode ?? 'all', waiting } : {}),
+            stars: plan.optional[i - mainCount(plan)]?.stars } };
+      });
+      if (plan.protectAlly != null) lines.push({ displayIndex: lines.length + 1, state: 'active',
+        template: { key: 'protect', ally: plan.protectAlly + 1 } });
+      return withUsCasualties(lines);
+    }
     case 'destroy_train': {
       const train = mission.trains?.find(t => t.id === obj.trainId);
       const locos = train?.carriages.filter(c => c.trainCar.module === 'locomotive') ?? [];

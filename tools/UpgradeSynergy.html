@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>孤胆谢尔曼 · 骰子与强化联动</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101a17;color:#e6ebe1;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1450px;width:96%;margin:24px auto 48px}header,nav,.line,.legend{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+header{justify-content:space-between;border-bottom:1px solid #40534a;padding-bottom:16px}
+h1,h2,h3,p{margin:0}h1{font-size:25px}h2{font-size:20px}h3{font-size:15px}p,small{color:#b4c3b8;font-size:14px}
+em,b,a{color:#edc581;font-style:normal}a{text-underline-offset:3px}button,select,textarea{background:#24362f;color:inherit;font:inherit;border:1px solid #506459;border-radius:5px;padding:6px 12px}button,select,label{cursor:pointer}
+button:hover,button:focus-visible,select:hover{border-color:#edc581;outline:1px solid #edc581}button:disabled{opacity:.42;cursor:default}
+.primary,nav .active{background:#e8bf7b;color:#16241d;font-weight:650;border-color:transparent}nav{margin:18px 0}
+.box{border:1px solid #394f44;background:#182620;padding:18px;border-radius:8px;min-width:0}
+.legend{margin:12px 0 14px;gap:8px}.legend button{padding:4px 10px;font-size:13px;border:1px solid transparent}.legend .on{border-color:#f5dcaa}
+.plus{background:#244e41;color:#a6ebc8}.cost{background:#533d28;color:#ffce8d}.overlap{background:#253e55;color:#a9d7ff}.block{background:#552e39;color:#ffabb4}.risk{background:#49355b;color:#e2baff}.neutral{background:#223029;color:#9daf9f}
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(322px,32%);gap:16px;align-items:start}
+.scroll{min-width:0;overflow:auto;max-height:76vh;border:1px solid #384e42;border-radius:6px}
+table{border-spacing:2px;width:100%;white-space:nowrap;font-size:13px;text-align:center}th{background:#213329;padding:1px 5px;font-weight:500;color:#c8d2c7}th:first-child{position:sticky;left:0;text-align:left;z-index:1}thead th{position:sticky;top:0;z-index:2;height:27px}thead th:first-child{z-index:3}
+td{padding:0}td button{width:100%;min-width:26px;border:1px solid transparent;padding:0;line-height:26px;border-radius:3px;font-weight:650}td button.selected{border-color:#f3c06c;box-shadow:inset 0 0 0 1px #f3c06c}td button.dim{opacity:.22}td button.dim:hover{opacity:1}
+th.lit{background:#655537;color:#fff1ce}.trial{color:#e5bcff}td.diag{color:#53695b}#info h2{margin:10px 0}#info h3{margin-top:14px}#info p{margin-top:4px}#info .tag{display:inline-block;padding:3px 9px;border-radius:4px;font-size:13px}hr{border:0;border-top:1px solid #34493d;margin:15px 0}
+#info .guide{color:#f3e4c6;font-size:16px;margin-top:8px}.flex{flex:1}.line select{max-width:100%}
+#ledger .box{margin-top:14px}.tray{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:18px 0}.tray h3{width:62px}.die{min-width:65px;padding:5px 12px;font-size:23px;line-height:1.2;box-shadow:0 3px 0 #0c1411}.die small{display:block;font-size:12px;color:inherit}.attack{background:#54372d;color:#ffc7a9}.move{background:#284638;color:#a3e7c3}.die.chosen{outline:2px solid #edc581;outline-offset:2px}.die.back{border:2px dashed #d8b9ff}.die:disabled{text-decoration:line-through}.tray button{min-height:61px}
+#actions{min-height:52px}textarea{width:100%;resize:vertical;margin:9px 0}input{accent-color:#e8bf7b}ol{padding-left:24px}#log{min-height:50px}.summary{border-left:3px solid #edc581;padding:9px 13px;background:#27372f;margin:12px 0}#samples p{overflow-wrap:anywhere}
+#grid aside .line{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:7px;margin-bottom:16px}
+#grid aside select{width:100%;min-width:0;padding:6px;font-size:14px}
+#samples h3{margin-top:12px}#info a{font-size:13px}
+@media(max-width:980px){.split{grid-template-columns:minmax(0,1fr)}.scroll{max-height:50vh}main{width:94%}.box{padding:13px}h1{font-size:21px}.tray h3{width:100%}td button{min-width:31px;line-height:31px}}
+</style>
+<main>
+<header><div><h1>孤胆谢尔曼 <em>／ 骰子与强化联动</em></h1><p>第 11 项 · 设计评审用 · 本机离线工具</p></div>
+<div class="line"><a href="../docs/UpgradeSynergy.md">设计说明</a><button id="download">导出矩阵 CSV</button></div></header>
+<nav><button id="gridTab" class="active">联动矩阵</button><button id="paperTab">固定骰面推演</button><span class="flex"></span><small>仅用于比较选择，不改变游戏规则</small></nav>
+<section id="grid">
+<div class="line"><label><input type="checkbox" id="trials"> 显示 3 项试验候选</label><span class="flex"></span><b id="count"></b></div>
+<div class="legend" id="legend"></div>
+<div class="split"><div><div class="scroll"><table id="matrix" aria-label="强化关系矩阵"></table></div><p>行列共用编号。点击任意格查看先后顺序。上下对称，计数与导出仅保留一份。图例只高亮对应关系。</p></div>
+<aside class="box"><div class="line"><select id="first" aria-label="第一项"></select><span>×</span><select id="second" aria-label="第二项"></select></div>
+<div id="info" aria-live="polite"></div></aside></div></section>
+<section id="ledger" hidden>
+<div class="line"><label>对照条件 <select id="mode"></select></label><label><input type="checkbox" id="noLoader"> 缺装填手</label><label><input type="checkbox" id="noGunner"> 缺炮手</label><label><input type="checkbox" id="noDriver"> 缺驾驶员</label></div>
+<p>切换条件会重置本盘。先记录当前方案，再切换到另一组。缺岗只测对子门槛，固定骰数不变。</p>
+<div class="split"><div class="box">
+<h2 id="title"></h2><p id="hint"></p>
+<div class="tray" id="attack"></div><div class="tray" id="move"></div>
+<div class="line" id="actions"></div>
+<div class="line"><button id="clear">取消选择</button><button id="undo">撤销一步</button><button id="reset">重置本盘</button></div><hr>
+<div class="line"><strong>若现在结束</strong><select id="pick" aria-label="指定储备"></select></div>
+<div class="summary" id="balance" aria-live="polite"></div>
+<p>只演算支付与储备。假定可选弹种、目标、地形和状态均符合要求，完成动作后再记账。未模拟伤害、地图、动画与真实用时。</p>
+</div>
+<aside class="box"><h2>本盘选择</h2><ol id="log"></ol><label for="reason">原计划与改变的理由</label>
+<textarea rows="3" id="reason" placeholder="例如，拆开两个 3，是为了留下哪一个选择？"></textarea>
+<button class="primary" id="save">记录这套方案</button></aside></div>
+<div class="box"><div class="line"><h2>方案对照</h2><span class="flex"></span><button id="export">导出方案 JSON</button></div><p>仅保留到本页关闭。导出为纸面推演记录，与游戏试玩数据分开。</p><div id="samples"></div></div>
+</section>
+</main>
+<script src="upgradeSynergy.js"></script>
+<script>
+'use strict';
+const U=UpgradeSynergy, $=id=>document.getElementById(id);
+function node(tag,text,cl){const n=document.createElement(tag);n.textContent=text;if(cl)n.className=cl;return n}
+function btn(text,fn,cl){const n=node('button',text,cl);n.onclick=fn;return n}
+function download(name,text,type){
+ const a=node('a','');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1500)
+}
+const num=i=>String(i).padStart(2,'0');
+let x=11,y=17,filter='';
+function choose(a,b){
+ x=a;y=b;$('first').value=x;$('second').value=y;
+ for(const [id,other] of [['first',y],['second',x]])for(const o of $(id).options)o.disabled=Number(o.value)===other;
+ const p=U.pair(x,y),host=$('info'),[label,,desc]=U.kinds[p.kind];
+ host.replaceChildren(node('span',label,p.kind+' tag'),node('small',p.trial?'　试验候选 · 关系假设':'　现有机制 · 关系假设'),
+ node('h2',p.resource),node('p',desc),node('div',p.order,'guide'));
+ for(const c of [U.cards[x-1],U.cards[y-1]]){
+  const source=node('a',c.source+' · '+c.reference.split('/').pop());
+  source.href='../'+c.reference;source.target='_blank';source.rel='noopener';
+  host.append(node('h3',num(c.n)+'　'+c.name),node('p',c.condition),node('p',c.cap),source);
+ }
+ host.append(node('hr',''),node('p','按同一初始状态比较无强化、仅甲、仅乙、两项共存。分开记录可用机会、实际使用和结果变化。'));
+ for(const cell of $('matrix').querySelectorAll('button')){
+  const a=+cell.dataset.a,b=+cell.dataset.b,sel=(a===x&&b===y)||(a===y&&b===x);
+  cell.classList.toggle('selected',sel);cell.classList.toggle('dim',!!filter&&!sel&&!cell.classList.contains(filter));
+  cell.setAttribute('aria-pressed',sel);
+ }
+ for(const h of $('matrix').querySelectorAll('th'))h.classList.toggle('lit',[x,y].includes(+h.dataset.id));
+}
+function grid(){
+ const trial=$('trials').checked,cards=U.cards.filter(c=>trial||!c.trial),pairs=U.pairs.filter(p=>trial||!p.trial);
+ if(Math.max(x,y)>cards.length){x=11;y=17}
+ for(const sel of [$('first'),$('second')])sel.replaceChildren(...cards.map(c=>new Option(num(c.n)+' '+c.name,c.n)));
+ $('count').textContent=cards.length+' 项 · '+pairs.length+' 组'+(trial?'（含 60 组候选对照）':'');
+ const legend=$('legend');legend.replaceChildren(btn('全部',()=>{filter='';grid()},filter?'':'on'));
+ for(const [k,[name,symbol,desc]] of Object.entries(U.kinds)){
+  const n=btn(symbol+' '+name+'　'+pairs.filter(p=>p.kind===k).length,()=>{filter=filter===k?'':k;grid()},k+(filter===k?' on':''));
+  n.title=desc;legend.append(n)
+ }
+ const table=$('matrix');table.replaceChildren();
+ const head=table.createTHead().insertRow(),body=table.createTBody();
+ head.append(node('th','强化 ／ 编号'));
+ for(const c of cards){const h=node('th',num(c.n),c.trial?'trial':'');h.title=c.name;h.dataset.id=c.n;head.append(h)}
+ for(const a of cards){
+  const row=body.insertRow(),title=node('th',num(a.n)+'　'+a.name,a.trial?'trial':'');title.dataset.id=a.n;row.append(title);
+  for(const b of cards){
+   const cell=row.insertCell();if(a===b){cell.className='diag';cell.textContent='—';continue}
+   const p=U.pair(a.n,b.n),k=U.kinds[p.kind],button=btn(k[1],()=>choose(a.n,b.n),p.kind);
+   button.dataset.a=a.n;button.dataset.b=b.n;button.title=a.name+' × '+b.name+' · '+k[0];button.setAttribute('aria-label',button.title);cell.append(button)
+  }
+ }
+ choose(x,y);
+}
+$('trials').onchange=grid;$('first').onchange=e=>choose(+e.target.value,y);$('second').onchange=e=>choose(x,+e.target.value);
+$('download').onclick=()=>download('Sherman-Synergy-'+($('trials').checked?231:171)+'.csv',U.csv($('trials').checked),'text/csv;charset=utf-8');
+const modes=[
+ ['原规则',{},'选两枚攻击 3 看原生对子。改选一颗，比较单用会放弃什么。'],
+ ['改进变速箱',{gear:true},'移动 1、5 可任选前进或后退。'],
+ ['预备弹架',{rack:true},'攻击 5、6 可以改作单骰装填。'],
+ ['弹药搬运优化',{auto:true},'结束时带入最低点未用攻击骰，移动骰不参与。'],
+ ['预备弹架 × 弹药搬运优化',{rack:true,auto:true},'先用低点，再决定要把 5 用掉还是留到下一轮。'],
+ ['甲 · 默契车组',{refund:true},'首次成功使用原生对子后，返还第二颗作为单骰。本盘只演算混合阶段。'],
+ ['乙 · 灵活调度',{adjacent:true},'试选移动 1 和 2。只能在两颗都不能单独前进时付两颗前进。'],
+ ['丙 · 有备无患',{reserve:true},'在结束栏指定一颗未用攻击或移动骰。'],
+ ['冲突检查 · 变速箱 × 乙',{gear:true,adjacent:true},'移动 1 可单用前进，1 和 2 不应出现昂贵的同效选项。'],
+ ['上限检查 · 甲 × 乙',{refund:true,adjacent:true},'先付相邻骰再试原生对子。相邻不返还，返还骰不再配对。'],
+ ['替换检查 · 自动储备 × 丙',{auto:true,reserve:true,replace:true},'指定成功覆盖自动保留。没有指定才按自动规则，最多带入一颗。']
+];
+modes.forEach(([name],i)=>$('mode').add(new Option(name,i)));
+let historyStack=[],selected=[],samples=[];
+const current=()=>historyStack[historyStack.length-1],nameOf=d=>(d.type==='move'?'移动':'攻击')+d.pip+'（'+d.id+'）';
+function reset(){
+ const [title,rules,hint]=modes[$('mode').value];$('title').textContent=title;$('hint').textContent=hint;
+ const roles=Object.fromEntries(['noDriver','noGunner','noLoader'].map(k=>[k,$(k).checked]));
+ historyStack=[U.start({...rules,...roles})];selected=[];$('pick').value='';$('reason').value='';paint()
+}
+function result(){
+ const f=U.finish(current(),$('pick').value||null);
+ $('balance').textContent='已消耗 '+(10-f.left)+' · 剩余 '+f.left+' · '+(f.carry?f.source+'带入 '+nameOf(current().dice.find(d=>d.id===f.carry)):'不带入')+'（保留包含在剩余内）';
+ return f
+}
+function paint(){
+ const s=current();
+ for(const type of ['attack','move']){
+  const row=$(type);row.replaceChildren(node('h3',type==='move'?'移动骰':'攻击骰'));
+  for(const d of s.dice.filter(v=>v.type===type)){
+   const n=btn(d.pip,()=>{selected=selected.includes(d.id)?selected.filter(id=>id!==d.id):selected.length>=2?[d.id]:[...selected,d.id];paint()},'die '+type+(selected.includes(d.id)?' chosen':'')+(d.returned?' back':''));
+   n.append(node('small',d.id+(d.returned?' 返':'')));n.disabled=d.used;n.dataset.id=d.id;n.setAttribute('aria-pressed',selected.includes(d.id));row.append(n)
+  }
+ }
+ const choices=U.choices(s,selected);
+ $('actions').replaceChildren(...choices.map(o=>btn('记为'+o.label,()=>{historyStack.push(U.commit(s,selected,o.code));selected=[];paint()},'primary')));
+ if(!choices.length)$('actions').append(node('p',selected.length?'无可支付动作。检查类别、点数、岗位、返还限制或同效单骰。':'点选一颗骰或两颗骰，查看可以记账的动作。'));
+ $('undo').disabled=historyStack.length===1;$('clear').disabled=!selected.length;
+ const pick=$('pick'),old=pick.value;pick.hidden=!s.rules.reserve;
+ pick.replaceChildren(new Option(s.rules.auto?'未指定，回退自动':'不指定',''),...s.dice.filter(d=>!d.used&&!d.returned).map(d=>new Option(nameOf(d),d.id)));
+ if([...pick.options].some(o=>o.value===old))pick.value=old;
+ $('log').replaceChildren(...s.log.map(t=>node('li',t)));result()
+}
+$('pick').onchange=result;$('reset').onclick=reset;$('clear').onclick=()=>{selected=[];paint()};
+$('undo').onclick=()=>{if(historyStack.length>1)historyStack.pop();selected=[];paint()};
+for(const id of ['mode','noDriver','noLoader','noGunner'])$(id).onchange=reset;
+$('save').onclick=()=>{
+ const s=current(),sample={mode:$('title').textContent,rules:s.rules,actions:s.log,ending:result(),reason:$('reason').value};
+ samples.push(sample);$('export').disabled=false;
+ const missing=['noDriver','noLoader','noGunner'].filter(k=>s.rules[k]).map(k=>$(k).parentElement.textContent.trim());
+ $('samples').append(node('h3',[samples.length+'　'+sample.mode,...missing].join(' · ')),node('p',(s.log.join(' → ')||'无动作')+' ／ '+$('balance').textContent),node('p',sample.reason))
+};
+$('export').disabled=true;$('export').onclick=()=>download('Sherman-paper-'+Date.now()+'.json',JSON.stringify({kind:'design-only',initial:U.start().dice,samples},null,2),'application/json');
+function tab(paper){$('grid').hidden=paper;$('ledger').hidden=!paper;$('gridTab').classList.toggle('active',!paper);$('paperTab').classList.toggle('active',paper)}
+$('gridTab').onclick=()=>tab(false);$('paperTab').onclick=()=>tab(true);grid();reset();
+</script></html>

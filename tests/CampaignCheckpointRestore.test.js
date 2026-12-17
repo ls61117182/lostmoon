@@ -25,6 +25,7 @@ function loadSaveLoad() {
       return helper.exports;
     }
     if (id === './TankRiding') return { syncTankRiders: () => {} };
+    if (id === './ArmoredTrain') return { syncArmoredTrains: () => {} };
     if (id === './MultiRegion') return { cloneRegionalState: value => value ? JSON.parse(JSON.stringify(value)) : undefined };
     if (id === './BuildProfile') return { profileStorageKey: key => key };
     if (id === './UnitDB') return { getUnitStats: () => ({ faction: 'usa' }) };

@@ -32,15 +32,18 @@ assert(scene.includes('campaignUpgradeStatusRoot'), 'Sherman status should expos
 assert(scene.includes('const H = showCampaignUpgrades ? 360')
   && scene.includes('槽底距面板底边约 21px'),
   'campaign status panel should leave safe bottom padding around upgrade slots');
-assert(scene.includes('campaignMainGunHitThresholdModifier()'), 'improved optics should modify main-gun attacks');
+assert(scene.includes('const optics = campaignUpgradeHitThresholdModifier(this.campaignUpgradeIds)')
+  && scene.includes("labelKey: 'campaignUpgrade.improvedOptics.name', value: optics")
+  && scene.includes('const hitThresholdModifiers = this.playerMainGunHitThresholdModifierDetails()'),
+  'improved optics should contribute to the modifier list shared by the preview and the attack');
 assert(scene.includes("campaignUpgradeActive('automatic_extinguisher')"), 'repair dice should support the extinguisher');
 assert(scene.includes("const transmissionAllowsBothDirections = (a === 'drive' || a === 'reverse')")
   && scene.includes("if (dirSign !== nativeDirection && !this.campaignMovementDiceCanReverseDirection()) return;")
   && scene.includes("campaignUpgradeDefinition('improved_transmission').movementDiceCanReverseDirection"),
   'improved transmission should let advance and reverse dice move in either direction');
 assert.match(scene,
-  /else if \(a === 'reverse'\) \{[\s\S]*?if \(transmissionAllowsBothDirections\) \{[\s\S]*?addItem\(t\('action\.advance'\)[\s\S]*?\}[\s\S]*?addItem\(t\('action\.reverse'\)/,
-  'a reverse die that gains both movement directions should list advance above reverse');
+  /else if \(a === 'reverse'\) \{\s*if \(transmissionAllowsBothDirections\) \{\s*addItem\(driveLabel\(t\('action\.reverse'\), -1\)[^;]*?, true\);\s*addItem\(driveLabel\(t\('action\.advance'\), 1\)[^;]*?, true\);/,
+  'both directions should share a compact row with reverse on the left, as in PlayerActionMatrix');
 assert(scene.includes("if (action !== 'turn') return;"),
   'improved transmission should no longer let advance dice execute turn actions');
 assert(scene.includes("classifyMiscDie(pip) === 'smoke_or_repair'"), 'the base smoke die should remain initially available');

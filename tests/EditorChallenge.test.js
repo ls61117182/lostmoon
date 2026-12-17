@@ -1,0 +1,40 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const core=n=>require('./helpers/BattleSceneMethods.cjs').loadProjectTs('../../assets/scripts/core/'+n+'.ts');
+const {parseEditorSeed,checkChallenge,readChallengePackage}=core('EditorChallenge');
+const fixture=()=>core('StandardCampaign').standardMissions()[3];
+test('challenge seed range',()=>{
+  assert.equal(parseEditorSeed(' '),undefined);
+  assert.equal(parseEditorSeed('4294967295'),4294967295);
+  for(const s of ['-1','0','1e3','1.1','4294967296'])assert.throws(()=>parseEditorSeed(s));
+});
+test('combination, damage and weather survive JSON and slot restore',t=>{
+  const mission=fixture();
+  mission.fixedSeed=2409;
+  mission.weatherPool=['rain','clear'];
+  Object.assign(mission.sherman,{turretDamaged:true,fireLevel:1});
+  const turnEndEvents=[{missionId:mission.id,sumMin:2,sumMax:3,effectType:'none',diceCount:2}];
+  const pkg=readChallengePackage(JSON.stringify({mission,turnEndEvents}),['none']);
+  const data=new Map();
+  global.localStorage={getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)};
+  t.after(()=>delete global.localStorage);
+  const store=core('CustomMissionStore').CustomMissionStore;
+  store.save('check',{...pkg,schemaVersion:2,source:'player',editorVersion:'test',savedAt:1});
+  const saved=store.load('check');
+  assert.deepEqual(saved.turnEndEvents,turnEndEvents);
+  assert.deepEqual(saved.mission.objective,mission.objective);
+  assert.equal(saved.mission.fixedSeed,2409);
+  const play=()=>core('MissionLoader').loadMission(saved.mission,new (core('Dice').RNG)(saved.mission.fixedSeed),{hardcore:true});
+  const m=play();
+  assert.equal(m.sherman.turretDamaged,true);
+  assert.equal(m.sherman.fireLevel,1);
+  assert.equal(m.data.weather,play().data.weather);
+});
+test('invalid imports identify the setting',()=>{
+  assert.throws(()=>readChallengePackage('bad',[]),/JSON/);
+  const m=fixture();
+  for(const fixedSeed of [null,0,'1',1.3])assert.throws(()=>checkChallenge({...m,fixedSeed}));
+  assert.throws(()=>checkChallenge({...m,sherman:{...m.sherman,fireLevel:4}}),/着火/);
+  m.objective.area.main.at.col=100;
+  assert.throws(()=>checkChallenge(m),/主目标/);
+});

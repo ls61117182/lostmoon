@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>孤胆谢尔曼 · 试玩分析</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101915;color:#e8ebdf;font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1460px,96%);margin:26px auto 60px}header,nav,.toolbar,.route{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header{justify-content:space-between;border-bottom:1px solid #4c5d50;padding-bottom:18px}
+h1,h2,p{margin:0}h1{font-size:26px;font-weight:650}h2{margin:26px 0 10px;font-size:19px}small,p,.muted{color:#afbcad;font-size:13px}
+.gold,h1 span,b{color:#edc581}button,select,input,.file{font:inherit;color:inherit;background:#273730;border:1px solid #53675a;border-radius:5px;padding:7px 11px}
+button,.file,select{cursor:pointer}button:hover,.file:hover{border-color:#efcd8a}button:disabled{opacity:.4;cursor:default}.file{background:#e8bd79;color:#16231e;font-weight:650}
+#notice{margin:14px 0;color:#e8bd79}nav{margin:17px 0}nav label{font-size:13px;color:#c7cebf}select{max-width:230px}
+#metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px}.card,.route{background:#1a2721;border:1px solid #30443a;border-radius:6px;padding:12px 16px}.card strong{font-size:25px;display:block}.route{margin:7px 0}.route span{background:#273930;padding:5px 10px;border-radius:4px}.route span.warn,.warn{color:#ffb08c}.good{color:#a2dcb9}
+.frame{overflow:auto;border:1px solid #35493c;border-radius:6px;max-height:460px;margin:8px 0 14px}table{border-collapse:collapse;width:100%;font-size:14px;text-align:left;white-space:nowrap}th{background:#28392f;color:#e9d3a6;position:sticky;top:0;font-size:13px}td,th{padding:9px 13px;border-bottom:1px solid #334239}tr:hover{background:#24342b}td select,td input{max-width:156px;font-size:13px;padding:5px}summary{cursor:pointer}td details{max-width:300px;white-space:normal}
+#empty{margin:68px auto;max-width:780px;background:#18251e;border:1px dashed #68816c;border-radius:9px;padding:40px}#empty p{font-size:15px;margin:13px 0}#empty h2{margin:0 0 16px}code{color:#f3d6a1}#poolView{margin-left:auto}
+a{color:#edc581}nav a{margin-left:auto}textarea{font:inherit;background:#101915;color:inherit;border:1px solid #53675a;border-radius:4px;min-width:330px;padding:7px;vertical-align:middle}
+#reviewPools,.reviewForm{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:10px;margin:12px 0}
+#reviewTurn{max-width:min(100%,540px)}#turnDetail{padding:16px;border:1px solid #465b4b;background:#142019;border-radius:7px;margin-top:12px}
+#reviewPools .card{overflow-wrap:anywhere}#reviewPools small{display:block;margin-top:7px;color:#edc581}
+.reviewForm label{font-size:13px;color:#d9c59c}.reviewForm textarea{width:100%;min-width:0;margin-top:4px;font-size:14px}
+#relief{scroll-margin-top:16px}.toolbar h2{margin-right:auto}.toolbar a{margin:14px 0 0}
+#invitations :is(th,td){padding:8px 6px}#invitations textarea{min-width:145px;width:100%;resize:vertical;font-size:13px}
+</style>
+<main>
+<header><div><h1>孤胆谢尔曼 <span>／ 试玩分析</span></h1><p>本机读取 · 构建与试验分组 · 原始记录保持不变</p></div>
+<div class="toolbar"><label class="file">打开 JSON<input hidden type="file" id="files" multiple accept=".json"></label>
+<button disabled id="save">保存记录与回访</button><button disabled id="export">导出汇总</button></div></header>
+<p id="notice" role="status"></p>
+<section id="empty"><h2>导入一组试玩记录</h2><p>在开发版「测试功能 → 试玩记录」中点击「批量导出」，将 JSON 拖到此页，也可以一次打开多个文件。</p>
+<p>支持单次记录、批量记录和已保存的回访文件。重复导入按尝试编号去重。请在关闭页面前保存回访，文件只在本机处理。</p>
+<p>没有试玩记录也可<a href="DiceRelief.html" target="_blank" rel="noopener">打开四方案推演 ↗</a>，用固定移动骰比较支付机会。</p></section>
+<section hidden id="results">
+<nav><label>构建 <select id="build"></select></label><label>试验 <select id="experiment"></select></label><label>战役或任务 <select id="scenario"></select></label><label>单局 <select id="run"></select></label><a href="#relief">骰面受困复核 ↓</a><a href="#evaluation">强化评估 ↓</a></nav>
+<div id="metrics"></div>
+<div id="objectiveReview" hidden>
+<h2>组合任务达成情况</h2>
+<p>按尝试与条件分列，只有胜利才计星。跳过表示已完成其他任选条件。仅显示记录中实际保存了结算结果的条件。</p>
+<div id="objectives"></div></div>
+<div id="invitationReview" hidden>
+<h2>中途任务回访</h2>
+<p>每行对应一次尝试。读档继承的决定单列，重复查看不会增加接受次数。未结算、截断及调试记录仅供复核。请先询问玩家原本打算怎么走，事件后再问实际选择和理由。接受任务不一定改变路线。</p>
+<div id="invitations"></div>
+</div>
+<h2>战役与任务进程</h2><div id="routes"></div><p>每项对应一次尝试。正常退出不推断为放弃，读档和重试不增加战役数。缺段或跳关不计作完整通关。</p>
+<h2>骰池对照</h2><p>每行按构建、试验、场景、关卡和骰类独立计算。新投 ＋ 带入 ＝ 消耗 ＋ 剩余，留至下回合的骰子已包含在剩余中。可选和无动作均按有剩骰的同类骰池计次。</p>
+<div id="groups"></div><p>截断、未结束、调试跳关、旧版及缺少本次投骰的骰池不参与对照。缺失数据以 — 表示，样本少时仅供观察。</p>
+<h2>剩骰与回访</h2><div class="toolbar"><p>系统记录结束时菜单可选的操作。回访后再填原因，自动保留不代表主动留骰。</p>
+<select id="poolView"><option value="left">有剩骰</option><option value="none">无可用动作</option><option value="available">仍有可选项</option><option value="kept">回访确认主动留骰</option><option value="all">全部骰池</option></select></div>
+<div id="dice"></div>
+<div class="toolbar"><h2 id="relief">骰面受困复核</h2><a href="DiceRelief.html" target="_blank" rel="noopener">打开四方案推演 ↗</a></div>
+<p>同一次尝试的同回合只计一次。混合与杂项两阶段记录完整、剩骰菜单已采集，才计入完整回合。受困比例仅针对有剩骰并完成真人回访的回合。没有有效回访时显示 —。</p>
+<div id="reliefGroups"></div>
+<p>双骰支付含相邻组合。跳过杂项指手动结束且未花杂项骰。无动作统计结束时还有杂项骰但无可选项的回合，另列当时的手动推进次数。储备窗口时长含停留时间，括号内为样本回合数。</p>
+<div class="toolbar" style="margin-top:14px">
+<select id="reviewFilter" aria-label="复核范围"><option value="left">所有剩骰回合</option><option value="pending">待核实</option><option value="blocked">已确认受困</option><option value="partial">记录不全</option><option value="all">全部回合</option></select>
+<button id="reviewPrev">上一条</button><select id="reviewTurn" aria-label="回合"></select><button id="reviewNext">下一条</button>
+</div>
+<div id="turnDetail">
+<p id="turnContext"></p><div id="reviewPools"></div>
+<div class="toolbar">
+<label>回访来源 <select id="review_origin"><option value="">未核实</option><option value="player">真人回访</option><option value="simulation">模拟记录</option></select></label>
+<label>主要原因 <select id="review_reason"></select></label><strong class="gold" id="reviewState"></strong>
+</div>
+<div class="reviewForm"><label>当时想完成什么？<textarea id="review_goal" rows="2" maxlength="500" placeholder="记下具体目标和原本想做的动作"></textarea></label>
+<label>还有什么办法？<textarea id="review_alternative" rows="2" maxlength="500" placeholder="核对单骰、对子和杂项，记录替代方案或无法采用的原因"></textarea></label></div>
+<p>先核对菜单和任务状态。只有玩家确认骰面阻断目标，且已排除主动结束、规则误解和其他限制，才选「骰面限制了原计划」并填写两栏。仅剩主动指定的储备骰时不计作受困。</p>
+</div>
+<h2>时长对照</h2><p>按地图类型、关卡、开始和结束方式分组，取各项时长的中位数，单位为秒。AI 阶段含演出，暂停与回看单列。缺少计时的尝试不参与对照。</p><div id="timings"></div>
+<h2>尝试明细</h2><p>每条记录保留独立时间线，读档后重复的回合不合并。时长单位为秒。</p><div id="attempts"></div>
+<h2 id="evaluation">强化选择</h2><p>位置列为选中次数 / 展示次数。指定发放不计选择率，仍记录持有和实际使用。灵活调度按出现合格相邻组合的回合计机会，同一回合最多一次。</p><div id="upgrades"></div>
+<h2>位置与默认选择</h2><p>“直接确认”表示没有点过任何卡片就确认了默认项。旧记录未采集的字段显示为 —。</p><div id="positions"></div>
+<h2>生效机会与实际变化</h2><p>匹配骰面列为潜在机会。“投出时可选”仅统计当时能用新增动作的骰子，行动后可用性会改变。视野与隐蔽按时点抽样。不同口径不能相加或直接排名。</p><div id="effects"></div>
+<h2>关键时刻</h2><p>仅列出改变结算、取消不利结果或恢复成员的记录。结合对应回合复核，不能据此认定挽救了整局。</p><div id="critical"></div>
+<h2>持有与回访</h2><p>未观察到机会的持有记录仍可回访。填写玩家如何理解效果、原计划、改变的选择和放弃的收益。请在关闭前保存记录与回访。</p><div id="held"></div>
+</section>
+</main>
+<script src="playtestAnalysis.js"></script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n};
+const labels={new:'开局',next_segment:'换关',continue:'继续',load:'读档',retry:'重试',victory:'胜利',defeat:'失败',exit:'正常退出',debug_skip:'调试跳关',open:'未结束',truncated:'截断',legacy:'旧版',attack:'攻击',movement:'移动',misc:'杂项',none:'无可用动作',spent:'已用尽',unknown:'未采集',available:'仍有可选项',player_ended:'手动结束',dice_exhausted:'用尽',no_usable_rider_action:'搭乘自动结束'};
+const tr=k=>labels[k]??k??'—';
+const names={commander_cupola:'车长观测塔',improved_optics:'改进瞄准镜',wet_ammo_rack:'湿式弹药架',spall_liner:'防崩落衬层',automatic_extinguisher:'自动灭火器',side_skirts:'裙板',wide_tracks:'宽履带',improved_transmission:'改进变速箱',smoke_launcher:'烟幕发射器',intercom:'车内通话器',ready_rack:'预备弹架',mine_roller:'扫雷滚筒',camouflage_net:'伪装网',reinforced_transmission:'强化传动机构',commander_ballistic_shield:'车长防弹护盾',emergency_medical_kit:'应急医疗包',ammo_handling_optimization:'弹药搬运优化',new_gun_mantlet:'新型炮盾',hvap:'硬芯穿甲弹 HVAP'};
+const metrics={face:'匹配骰面 → 使用新增动作',pool:'匹配骰池 → 净增骰数',carry:'保留 → 次回合带入',sight:'关舱抽样 → 新增可见格的次数',concealment:'隐蔽抽样 → 限制可选目标的次数',modifier:'命中检定 → 计入修正',special:'有穿甲明细 → 计入特殊加成',margin:'防护适用 → 改变判定',cancel:'击穿 → 取消对应结果',event:'对应事件 → 实际豁免',shield:'车长遇险 → 成功保护',charge:'消耗保护 → 取消瘫痪',revive:'入关检查 → 恢复成员'};
+names.adjacent_move='灵活调度';
+names.paired_refund='默契车组';
+names.chosen_reserve='有备无患';
+metrics.reserveChosen='结束时有可留骰的混合阶段 → 指定储备';
+metrics.reserveSpent='下回合带入 → 实际使用';
+metrics.pairRefund='有原生对子且可返还的阶段 → 返还';
+metrics.refundSpent='已返还 → 阶段内单用';
+metrics.adjacent='有相邻组合的回合 → 调度前进';
+const upgrade=g=>names[g.name]??g.name;
+const reasons={'':'待回访',kept:'主动留骰',stopped:'主动放弃',unclear:'没看懂规则',unhelpful:'无助于目标',other:'其他'};
+const filterKeys=['build','experiment','scenario','run'];
+let data={records:[],feedback:[]},report,notes=new Map(),dirty=false;
+function table(place,heads,rows){
+ const host=$(place);host.replaceChildren();
+ if(!rows.length){host.append(el('p','暂无符合条件的记录'));return}
+ const div=el('div',null,'frame'),t=el('table'),header=t.createTHead().insertRow(),body=t.createTBody();
+ for(const h of heads)header.append(el('th',h));
+ for(const row of rows){const tr=body.insertRow();for(const v of row){const td=tr.insertCell();if(v instanceof Node)td.append(v);else td.textContent=v??'—'}}
+ div.append(t);host.append(div)
+}
+function options(n,list){n.replaceChildren();for(const [key,title] of list)n.add(new Option(title,key))}
+function current(){return {records:data.records,feedback:[...notes.values()]}}
+async function read(files){
+ try{
+ const input=await Promise.all(Array.from(files,async f=>JSON.parse((await f.text()).replace(/^\uFEFF/,''))));
+ data=PlaytestAnalysis.merge([...input,current()]);
+ notes=new Map(data.feedback.map(n=>[n.key,n]));
+ const all=PlaytestAnalysis.analyze(data);
+ for(const key of filterKeys)options($(key),[['','全部'],...[...new Set(all.attempts.map(a=>a[key]))].map(v=>[v,v])]);
+ $('empty').hidden=!!data.records.length;$('results').hidden=!data.records.length;
+ $('save').disabled=$('export').disabled=!data.records.length;
+ $('notice').textContent='已载入 '+data.records.length+' 次尝试。继续打开文件可合并记录。保存记录与回访会保留所有已载入样本，导出汇总只包含当前筛选。';
+ render()
+ }catch(e){$('notice').textContent='无法读取文件。请检查 JSON 格式。'+e.message}
+}
+function filtered(){
+ const all=PlaytestAnalysis.analyze(current());
+ const ids=new Set(all.attempts.filter(a=>filterKeys.every(k=>!$(k).value||a[k]===$(k).value)).map(a=>a.id));
+ return PlaytestAnalysis.analyze({records:data.records.filter(r=>ids.has(r.id)),feedback:[...notes.values()]})
+}
+const pct=(a,b)=>b?(100*a/b).toFixed(1)+'%':'—';
+const group=g=>[g.build,g.experiment,g.scenario+(g.map==='multi'?' · 多区':''),g.stage];
+function render(){
+ report=filtered();
+ const {runs,attempts,dice,groups,upgrades,timings}=report;
+ $('invitationReview').hidden=!report.invitations.length;
+ const inviteLabel={accepted:'接受',declined:'拒绝',pending:'待决定',deferred:'先看地图',missed:'已错过',not_triggered:'未触发',continue:'继续',withdraw:'撤离'};
+ $('objectiveReview').hidden=!report.objectives.length;
+ const goalNames={reach:'抵达',capture:'占领',hold:'坚守',survive:'生存',protect:'保护友军',escort:'护送友军',loss_limit:'友军损失',finish_by:'限时完成主目标',
+  destroy_unit:'消灭指定单位',destroy_kind:'消灭指定类型',destroy_all_enemies:'消灭全部敌军',destroy_train:'摧毁列车',destroy_train_carriage:'摧毁车厢',evac:'撤离'};
+ const modes={single:'单一',all:'全部',any:'任选',then:'依次'};
+ table('objectives',['单局 / 尝试','组合','条件','类型','截止回合','邀请','达成情况','本项获星','结局'],report.objectives.map(o=>[
+   o.run+' / '+(o.attempt??'—'),modes[o.mode],(o.main?'主 ':'可选 ')+'ABCD'[o.slot],goalNames[o.kind]??o.kind,o.deadline??'不限',inviteLabel[o.offer]??'—',
+   o.skipped?'跳过':o.completed?'第 '+o.completed+' 回合完成':o.expired?'失效':'未完成',o.main?'—':o.earned,o.end]));
+ table('invitations',['单局 / 尝试','邀请 → 截止','查看','继承','本次决定','任务状态','结算选择','结果','本场星数','事件前计划','事件后计划','选择理由'],report.invitations.map(row=>{
+  const input=(key,placeholder)=>{
+   const field=el('textarea');field.rows=2;field.maxLength=500;field.placeholder=placeholder;field.value=row[key];
+   field.oninput=()=>{
+    notes.set(row.key,{...notes.get(row.key),key:row.key,[key]:field.value});
+    dirty=true;$('notice').textContent='中途任务回访已修改，关闭前请保存记录与回访。'
+   };
+   return field
+  };
+  return [row.run+' / #'+(row.attempt??'—')+(row.eligible?'':' · 仅复核'),row.turn+' → '+(row.deadline??'不限')+' · '+row.stars+'★',
+   row.views,inviteLabel[row.inherited],inviteLabel[row.decision],
+   row.completed?'第 '+row.completed+' 回合完成':row.expired?'已过期':row.status==='accepted'?(row.awarded==null?'已接 · 待结算':'未完成'):inviteLabel[row.status],
+   row.settlement.map(a=>inviteLabel[a]).join(' → ')||'—',row.end?tr(row.end):'—',row.awarded,
+   input('before','邀请出现之前'),input('after','路线是否改变'),input('reason','玩家原话或模拟说明')]
+ }));
+ $('metrics').replaceChildren();
+ for(const [key,count] of [['战役或任务',runs.length],['尝试',attempts.length],['重试',attempts.filter(a=>a.start==='retry').length],['继续或读档',attempts.filter(a=>['load','continue'].includes(a.start)).length],['截断',attempts.filter(a=>a.flags.includes('truncated')).length],['可比较骰池',dice.filter(d=>d.complete).length]]){
+ const card=el('div',null,'card');card.append(el('small',key),el('strong',count));$('metrics').append(card)}
+ $('routes').replaceChildren();
+ for(const r of runs){
+ const div=el('div',null,'route');div.append(el('b',r.scenario),el('small',r.id));
+ for(const a of r.attempts)div.append(el('span','第 '+a.stage+' 关  #'+(a.attempt??'—')+' '+tr(a.start)+' → '+tr(a.end??'open')+(a.omitted?' · 截断':''),a.flags.length?'warn':''));
+ div.append(el('small',r.gap?'缺少前序记录':r.completed?'已通关':'未确认通关',r.completed?'good':'warn'));$('routes').append(div)
+ }
+ table('groups',['构建','试验','场景','关','骰类','次数','新投','带入','消耗','剩余','其中保留','剩余占比','仍可选','无动作','未知'],groups.map(g=>[...group(g),tr(g.type),g.samples,g.rolled,g.carriedIn,g.spent,g.left,g.retained,pct(g.left,g.rolled+g.carriedIn),g.choicesLeft,g.noActions,g.unknown]));
+ const sec=v=>Number.isFinite(v)?(v/1000).toFixed(1):'—';
+ table('timings',['构建','试验','场景','关','开始','结束','样本数','操作','演出','AI','暂停'],timings.map(g=>[...group(g),tr(g.start),tr(g.end),g.samples,...['player','presentation','ai','paused'].map(k=>sec(g.medianMs[k]))]));
+ table('attempts',['单局','关','尝试','开始','结束','回合区间','已采阶段','操作','演出','AI','暂停','种子','质量'],attempts.map(a=>[a.run,a.stage,a.attempt,tr(a.start),tr(a.end),(a.from??'—')+' → '+(a.to??'—'),a.phases,...['player','presentation','ai','paused'].map(k=>sec(a.timeMs?.[k])),a.seed,a.flags.length?el('span',a.flags.map(tr).join(' · ')+(a.omitted?' '+a.omitted:''),'warn'):'正常']));
+ const slot=s=>s?s.chosen+' / '+s.shown:'—';
+ table('upgrades',['构建','试验','场景','关','强化','展示','选中','选择率','位置 1','位置 2','位置 3'],upgrades.map(g=>[...group(g),upgrade(g),g.shown,g.chosen,pct(g.chosen,g.shown),...[1,2,3].map(i=>slot(g.slots[i]))]));
+ table('positions',['构建','试验','场景','关','位置 / 张数','默认','展示','有确认','选中','选择率','直接确认'],report.positions.map(g=>[...group(g),g.position+' / '+g.cards,g.isDefault==null?'—':g.isDefault?'是':'否',g.shown,g.confirmed,g.chosen,pct(g.chosen,g.shown),g.untouched]));
+ const who=g=>[g.run,g.stage+' / #'+g.attempt,upgrade(g)];
+ table('effects',['单局','关 / 尝试','强化','观察口径','机会','投出时可选','生效','首次生效回合'],report.evidence.map(g=>[...who(g),metrics[g.metric]??g.metric,g.opportunities,g.enabledAtRoll,g.effects,g.first]));
+ table('critical',['单局','关 / 尝试','强化','回合','事件序号','变化','详情'],report.observations.filter(g=>g.critical).map(g=>[...who(g),g.turn,g.sequence,metrics[g.metric],g.detail]));
+ table('held',['单局','关 / 尝试','强化','观测','回访记录'],report.held.map(g=>{
+   const field=el('textarea');field.rows=2;field.maxLength=1000;field.value=g.comment;field.placeholder='首次受益、是否察觉、改变的选择、后续搭配';
+   field.oninput=()=>{notes.set(g.key,{key:g.key,comment:field.value});dirty=true;$('notice').textContent='强化回访已修改，请保存记录与回访。'};
+   return [...who(g),g.measured?'有记录':'未观察到',field]
+ }));
+ showDice();reviewList()
+}
+const reviewReasons={'':'待确认',faces:'骰面限制了原计划',unclear:'没看懂可用动作',kept:'主动留骰',stopped:'主动结束',finished:'目标已完成',alternative:'已有替代方案',restricted:'岗位、状态、地形或目标限制',other:'其他'};
+const reviewStatus={partial:'记录不全，仅供查看',spent:'未剩骰',simulation:'模拟，不计真人对照',pending:'待核实',blocked:'回访确认受困',reviewed:'回访已核对'};
+function turnLabel(t){
+ return t.run+' · 第 '+t.stage+' 关 / #'+t.attempt+' · 回合 '+t.turn+' · '+reviewStatus[t.status];
+}
+function reviewSummary(){
+ const list=report.relief.groups;
+ table('reliefGroups',['构建','试验','场景','关','观察回合','完整','有剩骰','真人回访','受困 / 已访','没看懂','主动或完成','双骰支付','跳过杂项','杂项无动作 / 手动推进','储备窗口中位秒'],list.map(g=>[
+  ...group(g),g.observed,g.full,g.left,g.reviewed,g.reviewed?g.blocked+' / '+g.reviewed+' · '+pct(g.blocked,g.reviewed):'—',
+  g.unclear,g.voluntary,g.doublePayments,g.miscSkipped,g.miscNoAction+' / '+g.miscConfirmations,
+  g.reserveMedianMs==null?'—':(g.reserveMedianMs/1000).toFixed(2)+' ('+g.reserveWindows+')'
+ ]));
+}
+function reviewList(){
+ reviewSummary();
+ const prior=$('reviewTurn').value, mode=$('reviewFilter').value;
+ const list=report.relief.turns.filter(t=>mode==='all'||(mode==='left'?t.left>0:mode===t.status));
+ options($('reviewTurn'),list.map(t=>[t.key,turnLabel(t)]));
+ if(list.some(t=>t.key===prior))$('reviewTurn').value=prior;
+ reviewDetail()
+}
+function reviewDetail(){
+ const sel=$('reviewTurn'),t=report.relief.turns.find(v=>v.key===sel.value);
+ $('turnDetail').hidden=!t;
+ $('reviewPrev').disabled=sel.selectedIndex<=0;
+ $('reviewNext').disabled=sel.selectedIndex<0||sel.selectedIndex===sel.options.length-1;
+ if(!t)return;
+ const pools=report.dice.filter(d=>t.poolKeys.includes(d.key));
+ $('turnContext').textContent=t.build+' · '+t.experiment+' · '+t.scenario+' · 双骰支付 '+t.doublePayments+' 次 · 储备打开 '+t.reserveOpens+' 次'+(t.reserveMs==null?'':'，用时 '+(t.reserveMs/1000).toFixed(2)+' 秒');
+ const grid=$('reviewPools');grid.replaceChildren();
+ for(const d of pools){
+  const box=el('div',null,'card');
+  box.append(el('b',tr(d.type)+'　剩 '+d.left+' / 留 '+d.retained),el('p',tr(d.reason)+' · '+tr(d.state)+(d.complete?'':' · 不完整')));
+  for(const v of d.available??[])box.append(el('p',v.pip+' 点'+(v.reserved?'（已指定）':v.carried?'（带入）':v.returned?'（返还）':'')+'　'+((v.actions?.join(' / ')??'未采集')||'无可用动作')));
+  const note=notes.get(d.key);
+  if(note?.reason||note?.comment)box.append(el('small','骰池回访 · '+[reasons[note.reason],note.comment].filter(Boolean).join('　')));
+  grid.append(box)
+ }
+ const fields=['origin','reason','goal','alternative'];
+ const status=turn=>{
+  $('reviewState').textContent=reviewStatus[turn.status]+(turn.status==='pending'&&turn.reason==='faces'?' · 需核对真人来源、原计划、替代方案和未指定储备的余骰':'');
+  sel.options[sel.selectedIndex].text=turnLabel(turn)
+ };
+ status(t);
+ for(const key of fields){
+  const field=$('review_'+key);field.value=t[key];
+  const update=()=>{
+   const note={key:t.key};for(const k of fields)note[k]=$('review_'+k).value;
+   notes.set(t.key,note);dirty=true;
+   $('notice').textContent='回合回访已修改。关闭前请保存记录与回访。';
+   if(field.tagName==='TEXTAREA'){
+    const turn=report.relief.turns.find(r=>r.key===t.key);
+    const samePresence=!!turn[key].trim()===!!note[key].trim();
+    turn[key]=note[key];
+    if(samePresence)return
+   }
+   report=filtered();
+   reviewSummary();status(report.relief.turns.find(r=>r.key===t.key))
+  };
+  if(field.tagName==='SELECT')field.onchange=update;
+  else field.oninput=update
+ }
+}
+options($('review_reason'),Object.entries(reviewReasons));
+$('reviewTurn').onchange=reviewDetail;
+$('reviewFilter').onchange=reviewList;
+$('reviewPrev').onclick=()=>{$('reviewTurn').selectedIndex--;reviewDetail()};
+$('reviewNext').onclick=()=>{$('reviewTurn').selectedIndex++;reviewDetail()};
+function showDice(){
+ const mode=$('poolView').value;
+ const rows=report.dice.filter(d=>mode==='all'||(mode==='left'?d.left>0:mode==='kept'?notes.get(d.key)?.reason==='kept':d.state===mode));
+ table('dice',['单局','关 / 尝试','回合','骰类','剩 / 留','结束方式','可执行动作','回访原因','原话或备注'],rows.map(d=>{
+ const info=el('details');info.append(el('summary',tr(d.state)+(d.complete?'':' · 不计入')));
+ for(const v of d.available??[])info.append(el('p','#'+v.index+' · '+v.pip+' 点 '+(v.reserved?'（已指定储备）':v.carried?'（上回合带入）':v.returned?'（返还，仅单用）':'')+((v.actions?.join(' / ')??'未采集')||'无可用动作')));
+ const select=el('select'),comment=el('input');options(select,Object.entries(reasons));select.value=notes.get(d.key)?.reason??'';comment.value=notes.get(d.key)?.comment??'';comment.placeholder='可选';comment.maxLength=500;
+ const update=()=>{notes.set(d.key,{key:d.key,reason:select.value,comment:comment.value});dirty=true;$('notice').textContent='回访已修改。请点击「保存记录与回访」下载，关闭页面后未保存内容会丢失。'};
+ select.onchange=()=>{update();reviewDetail()};
+ comment.oninput=update;comment.onchange=reviewDetail;
+ return [d.run,d.stage+' / #'+(d.attempt??'—'),d.turn,tr(d.type),d.left+' / '+d.retained,tr(d.reason),info,d.left?select:'—',d.left?comment:'—']
+ }))
+}
+function download(name,value){
+ const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));
+ a.download=name+'-'+Date.now()+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1500)
+}
+$('files').onchange=e=>{read(e.target.files);e.target.value=''};
+document.ondragover=e=>e.preventDefault();document.ondrop=e=>{e.preventDefault();read(e.dataTransfer.files)};
+for(const key of filterKeys)$(key).onchange=render;
+$('poolView').onchange=showDice;
+$('export').onclick=()=>download('sherman-analysis',filtered());
+$('save').onclick=()=>{download('sherman-interviews',current());dirty=false;$('notice').textContent='已发起下载。下次打开回访文件即可继续。'};
+window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=''}};
+</script>
+</html>

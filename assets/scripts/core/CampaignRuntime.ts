@@ -28,6 +28,8 @@ const DEFAULT_CAMPAIGN_EVAC_AT: Offset = { col: 7, row: 2 };
 const DEFAULT_CAMPAIGN_EVAC_EXIT_DIR: Direction = 0;
 
 export interface StitchedCampaignData {
+  normandy?: import('./NormandyCampaign').NormandyState;
+  junction?: import('./CampaignRoutes').JunctionState;
   campaign: CampaignDefinition;
   data: MissionData;
   segmentMissionData: MissionData[];
@@ -71,6 +73,9 @@ function translateObjective(data: MissionData, segment: CampaignSegmentRuntime):
   const obj = data.objective;
   const out = cloneJson(obj);
   if (out.evacAt) out.evacAt = translateOffset(out.evacAt, data, segment);
+  if (out.type === 'area' && out.area) {
+    for (const goal of [out.area.main, out.area.second, ...out.area.optional]) if (goal?.at) goal.at = translateOffset(goal.at, data, segment);
+  }
   return out;
 }
 
@@ -174,7 +179,7 @@ function segmentEntryAnchor(data: MissionData): Axial {
   return offsetToAxial(playerTank.at ? playerTank.at : { col: 0, row: 0 }, localRowParity(data));
 }
 
-function calculateSegmentOffsets(missions: MissionData[]): CampaignSegmentRuntime[] {
+function calculateSegmentOffsets(missions: MissionData[], origin?: Axial): CampaignSegmentRuntime[] {
   const rawOffsets: RawSegmentOffset[] = [{ q: 0, r: 0 }];
 
   for (let i = 1; i < missions.length; i++) {
@@ -203,7 +208,7 @@ function calculateSegmentOffsets(missions: MissionData[]): CampaignSegmentRuntim
 
   const minQ = Math.min(...translatedTileAxials.map((pos) => pos.q));
   const minR = Math.min(...translatedTileAxials.map((pos) => pos.r));
-  const normalize = { q: -minQ, r: -minR };
+  const normalize = origin ?? { q: -minQ, r: -minR };
 
   return rawOffsets.map((offset, index) => {
     const mission = missions[index]!;
@@ -302,12 +307,12 @@ function buildActiveMissionData(
   };
 }
 
-export function stitchCampaignMissions(campaign: CampaignDefinition, missions: MissionData[]): StitchedCampaignData {
+export function stitchCampaignMissions(campaign: CampaignDefinition, missions: MissionData[], origin?: Axial): StitchedCampaignData {
   if (missions.length !== campaign.segments.length) {
     throw new Error(`Campaign ${campaign.id} expected ${campaign.segments.length} segments, got ${missions.length}`);
   }
 
-  const segments = calculateSegmentOffsets(missions);
+  const segments = calculateSegmentOffsets(missions, origin);
 
   for (let i = 0; i < missions.length; i++) {
     const mission = missions[i]!;

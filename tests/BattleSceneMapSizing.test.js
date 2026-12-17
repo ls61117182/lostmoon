@@ -1,18 +1,9 @@
 const assert = require('assert');
 const fs = require('fs');
-const ts = require('typescript');
+const { battlefieldPanBounds, battlefieldTileBoundsCenter } = require('./helpers/BattleSceneMethods.cjs').cameraGeometry;
 
 const source = fs.readFileSync('assets/scripts/view/BattleScene.ts', 'utf8');
-const ast = ts.createSourceFile('BattleScene.ts', source, ts.ScriptTarget.Latest, true);
-const scene = ast.statements.find(node => ts.isClassDeclaration(node) && node.name?.text === 'BattleScene');
-const methods = ['mapPanBounds', 'tileBoundsCenter'].map(name =>
-  scene.members.find(node => ts.isMethodDeclaration(node) && node.name.getText(ast) === name).getText(ast));
-const js = ts.transpileModule(`class Harness { ${methods.join('\n')} }`, {
-  compilerOptions: { target: ts.ScriptTarget.ES2020 },
-}).outputText;
 const offsetToAxial = ({ col, row }, parity = 0) => ({ q: col - Math.floor((row + parity) / 2), r: row });
-const axialToPixel = ({ q, r }, size) => ({ x: Math.sqrt(3) * size * (q + r / 2), y: 1.5 * size * r });
-const Harness = new Function('offsetToAxial', 'axialToPixel', 'BOARD_CENTER_OFFSET_Y', `${js}; return Harness;`)(offsetToAxial, axialToPixel, 38);
 const board = (cols, rows, parity = 0) => Array.from({ length: rows }, (_, row) =>
   Array.from({ length: cols }, (_, col) => ({ pos: offsetToAxial({ col, row }, parity) }))).flat();
 const standardColumns = [[2, 6], [1, 6], [1, 7], [0, 6], [1, 6], [1, 5]];
@@ -22,13 +13,10 @@ const standardBoard = board(8, 6).filter((_, index) => {
   return col >= standardColumns[row][0] && col <= standardColumns[row][1];
 });
 const sizingFor = (tiles) => {
-  const host = new Harness();
-  host.hexSize = 60;
-  host.cameraReferenceTiles = () => tiles;
-  const center = host.tileBoundsCenter(tiles) ?? { x: 0, y: 0 };
-  host.offsetX = -center.x;
-  host.offsetY = center.y + 38;
-  return host.mapPanBounds();
+  const hexSize = 60;
+  const boardCenterY = 38;
+  const center = battlefieldTileBoundsCenter(tiles, hexSize) ?? { x: 0, y: 0 };
+  return battlefieldPanBounds(tiles, hexSize, { x: -center.x, y: center.y + boardCenterY }, false, boardCenterY);
 };
 
 assert.strictEqual(sizingFor(standardBoard), null, 'standard 36-hex board stays fixed');

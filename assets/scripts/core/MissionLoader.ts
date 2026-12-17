@@ -1,4 +1,5 @@
 import { fitTwoHexDeployment } from './TwoHexDeployment';
+import { validateAreaPlan } from './AreaObjectives';
 /**
  * 任务加载器：把 JSON 任务数据 → 内存中的 HexMap + 单位列表。
  *
@@ -133,6 +134,7 @@ export interface LoadedMission {
   truckEscapeDefeat?: boolean;
   /** Pacific: accumulated US casualties for this mission. */
   usCasualties?: number;
+  areaProgress?: import('./AreaObjectives').AreaProgress;
 }
 
 /** 从地图收集 eid 1..6 → 轴向坐标 + 朝向（掷骰放坦克 / 谢尔曼共用）。 */
@@ -264,6 +266,7 @@ export function loadMission(data: MissionData, rng?: RNG, options: MissionLoadOp
   normalizeGermanTankCamouflage(data.germanTankCamouflage);
   const roundEventErrors = validateRoundEvents(data.roundEvents);
   if (roundEventErrors.length) throw new Error(`任务 ${data.id}：${roundEventErrors.join('; ')}`);
+  if (data.objective?.type === 'area') validateAreaPlan(data);
   const playerPlacement = data.playerTank ?? data.sherman;
   if (!playerPlacement) {
     throw new Error(`任务 ${data.id}：playerTank（或旧字段 sherman）必填`);

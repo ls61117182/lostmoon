@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const ts = require('typescript');
 const test = require('node:test');
 const sceneMethods = require('./helpers/BattleSceneMethods.cjs');
+const { combatLogIsVisible } = sceneMethods.combatLogFormat;
 
 require.extensions['.ts'] = (module, filename) => {
   module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
@@ -32,7 +33,7 @@ function setup({ player = false, targetKind = 'sherman', loadedShell = 'he', hit
     outcome: hit ? 'fire' : 'none', effectRoll: 4, fireThreshold: 3, paralyzeThreshold: 5 };
   const events = [], logs = [], shots = [];
   let pending;
-  const Scene = sceneMethods(['tryResolveAmbushAfterMove', 'presentAttackResult', 'combatLogIsVisible'], {
+  const Scene = sceneMethods(['tryResolveAmbushAfterMove', 'presentAttackResult'], {
     ...types, ...ambush, nonPlayerTankWeaponForTarget, hexDistance, HexMap,
     GameSession: { gameMode: 'hardcore' }, getGameModeConfig: () => ({}),
     isInAmbushSight: () => true, canAttack: ctx => {
@@ -75,7 +76,7 @@ for (const loadedShell of ['he', 'ap', null]) for (const hit of [true, false]) {
     assert.deepEqual(h.shots, ['ap'], 'visual ammunition must agree with combat');
     h.pending().done();
     assert.equal(h.logs.length, 1);
-    assert.equal(h.scene.combatLogIsVisible(h.logs[0]), true);
+    assert.equal(combatLogIsVisible(h.logs[0]), true);
     assert.equal(h.logs[0].replay.report, h.apReport);
     assert.equal(h.logs[0].replay.attackerKind, 'panzer4_f');
     assert.equal(h.logs[0].replay.targetKind, 'sherman');
@@ -102,7 +103,7 @@ for (const player of [true, false]) for (const hit of [true, false]) {
     assert.equal(h.logs.length, 1, 'completion must not log or apply twice');
     assert.equal(h.events.filter(event => event[0] === 'apply').length, 1);
     const entry = h.logs[0];
-    assert.equal(h.scene.combatLogIsVisible(entry), true);
+    assert.equal(combatLogIsVisible(entry), true);
     assert.equal(entry.key, 'battleLog.combat.heResult');
     assert.equal(entry.replay.highExplosiveReport, h.heReport);
     assert.equal(entry.replay.report, h.apReport);

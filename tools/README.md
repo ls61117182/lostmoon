@@ -3,6 +3,10 @@
 本目录里的小脚本把 `data/` 下的 Excel 表转成游戏运行时用的 TypeScript 数据文件。
 策划改数值不需要碰 `assets/` 里的代码，改 CSV 跑一条命令即可。
 
+## 战役强化
+
+运行 `node tools/buildCampaignUpgradeDB.js` 生成 `assets/scripts/core/CampaignUpgradeDB.ts`。常规池读取 `data/campaign_upgrades.csv` 的 19 项。主动机制试验单列在 `data/campaign_upgrade_prototypes.csv`，仅配置编号和文案键，默认没有被动加成。抽取模式由 `CampaignUpgrade.ts` 控制。修改 `data/lang.csv` 后运行 `node tools/buildLangDB.js`。
+
 ## 坦克调试界面直接保存
 
 在项目根目录运行 `npm run tank:debug-server`，保持终端运行，然后使用本机的 Cocos 浏览器预览（`http://localhost:...` 或 `http://127.0.0.1:...`）。

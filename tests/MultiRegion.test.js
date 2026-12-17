@@ -23,10 +23,10 @@ const { captureSave, applySave } = require('../assets/scripts/core/SaveLoad.ts')
 const sceneMethods = require('./helpers/BattleSceneMethods.cjs');
 const fixture = (seed = 20261026, count = 4) => loadMission(generateMultiRegionPackage(seed, count).mission, new RNG(1), { hardcore: true });
 
-test('each region exactly matches the ordinary 8-column, 6-row, 36-cell footprint and camera scale', () => {
+test('each region exactly matches the ordinary 8-column, 6-row, 36-cell footprint and drag range', () => {
   const ordinary = generateRandomMissionPackage('europe', 12345).mission;
   const expected = ordinary.tiles.flatMap((row, r) => row.flatMap((tile, col) => tile ? [`${col},${r}`] : [])).sort();
-  const Scene = sceneMethods(['mapFitScale'], { axialToPixel, offsetToAxial });
+  const { battlefieldPanBounds } = sceneMethods.cameraGeometry;
   for (const count of [4, 5, 6]) {
     const m = fixture(20261026, count);
     for (const region of m.data.multiRegion.regions) {
@@ -35,11 +35,9 @@ test('each region exactly matches the ordinary 8-column, 6-row, 36-cell footprin
       assert.deepEqual(positions.map(p => `${p.col - minCol},${p.row - minRow}`).sort(), expected);
       assert.equal(Math.max(...positions.map(p => p.col)) - minCol + 1, 8);
       assert.equal(Math.max(...positions.map(p => p.row)) - minRow + 1, 6);
-      const scene = new Scene();
-      scene.cameraReferenceTiles = () => region.tileKeys.map(key => {
-        const [q, r] = key.split(',').map(Number); return m.map.get({ q, r });
-      });
-      assert.equal(scene.mapFitScale(), 1, 'a standard-sized region must not be reduced to fit a taller template');
+      const tiles = positions.map(pos => ({ pos: offsetToAxial(pos) }));
+      assert.equal(battlefieldPanBounds(tiles, 60, { x: 0, y: 0 }, false, 38), null,
+        'a standard-sized region does not need extra drag range');
     }
   }
 });
@@ -269,11 +267,11 @@ test('regional event stage rolls all four regions, records only local results an
 });
 
 test('combat history appends only the region occupied at action time and retains previously experienced regions', () => {
-  const Scene = sceneMethods(['pushCombatLogEntry', 'isOutsidePlayerRegion'], { ...runtime, console: { log() {} } });
+  const Scene = sceneMethods(['pushCombatLogEntry', 'isOutsidePlayerRegion'], { ...runtime, t: key => key, console: { log() {} } });
   const scene = new Scene(), m = fixture();
   const actor = m.enemies.find(unit => runtime.regionAt(m, unit.pos) === 'A2');
   Object.assign(scene, { mission: m, phase: 'enemy', enemyOrder: [actor], enemyIndex: 0, turn: 10,
-    combatLogLines: [], combatLogContent: null, combatLogText: () => '',
+    combatLogLines: [], combatLogContent: null,
   });
   scene.pushCombatLogEntry({ key: 'battleLog.combat.miss' });
   assert.equal(scene.combatLogLines.length, 0);
@@ -343,12 +341,14 @@ test('offscreen movement applies instantly but entry into the player region uses
 test('automatic continue applies the save while terrain streams; a manual load remains blocked when busy', () => {
   let restored = 0;
   const Scene = sceneMethods(['onLoad_Save'], {
-    readActiveSaveRaw: () => JSON.stringify({ turn: 2 }),
+    requiresHardcoreRestart: require('../assets/scripts/core/GameMode.ts').requiresHardcoreRestart,
+    readActiveSaveRaw: () => JSON.stringify({ turn: 2, gameMode: 'hardcore' }),
     applySave: (_mission, _id, save) => ({ ok: true, turn: save.turn }),
     t: key => key,
   });
   const scene = new Scene();
   Object.assign(scene, { mission: { data: {} }, missionId: 'test', isBusy: () => true,
+    startPlaytest() {}, resetTurnReport() {},
     flashBattleSettingsHint() {}, restoreAppliedSave: result => { restored = result.turn; },
   });
   scene.onLoad_Save(false); assert.equal(restored, 0);

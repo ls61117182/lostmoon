@@ -2,6 +2,7 @@ const assert = require('assert');
 const fs = require('fs');
 
 const battleScene = fs.readFileSync('assets/scripts/view/BattleScene.ts', 'utf8');
+const vfxRenderer = fs.readFileSync('assets/scripts/view/BattleVfxRenderer.ts', 'utf8');
 const gameAudio = fs.readFileSync('assets/scripts/audio/GameAudio.ts', 'utf8');
 
 assert(fs.existsSync('assets/resources/audio/infantry_anti_tank_fire.mp3'),
@@ -30,8 +31,8 @@ assert.match(spawn[0], /Math\.hypot\(dx, dy\)\s*<=\s*1/,
   'same-hex infantry/tank attacks should have a fallback aiming vector');
 assert.match(spawn[0], /'miss'[\s\S]*?'penetration'[\s\S]*?'ricochet'/);
 
-const draw = battleScene.match(/private\s+drawInfantryRocketTrace\s*\([\s\S]*?\n  }\n\n/);
-assert(draw, 'drawInfantryRocketTrace() should be found');
+const draw = vfxRenderer.match(/export function drawInfantryRocketTraceVfx\s*\([\s\S]*?\n}\n\n/);
+assert(draw, 'drawInfantryRocketTraceVfx() should be found');
 assert.match(draw[0], /tubeBackX[\s\S]*?trace\.startX/);
 assert.match(draw[0], /tubeBackX\s*-\s*trace\.ux\s*\*\s*back/,
   'backblast should be drawn opposite the flight direction');

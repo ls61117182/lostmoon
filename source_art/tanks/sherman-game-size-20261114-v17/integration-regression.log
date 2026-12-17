@@ -1,0 +1,330 @@
+TAP version 13
+# BattleScene destroyed-turret impact sync tests passed
+# Subtest: tests\\BattleSceneDestroyedTurretImpactSync.test.js
+ok 1 - tests\\BattleSceneDestroyedTurretImpactSync.test.js
+  ---
+  duration_ms: 178.7526
+  type: 'test'
+  ...
+# Subtest: tests\\BattleSceneDestroyedTurretScale.test.js
+ok 2 - tests\\BattleSceneDestroyedTurretScale.test.js
+  ---
+  duration_ms: 143.9365
+  type: 'test'
+  ...
+# Turret pivot aim, firing order, retained heading and explicit rotation tests passed
+# Subtest: tests\\BattleSceneTurretPivotAim.test.js
+ok 3 - tests\\BattleSceneTurretPivotAim.test.js
+  ---
+  duration_ms: 672.6224
+  type: 'test'
+  ...
+# Subtest: PNG coordinates round-trip under rotation, nonuniform scale and offsets
+ok 4 - PNG coordinates round-trip under rotation, nonuniform scale and offsets
+  ---
+  duration_ms: 1.1523
+  type: 'test'
+  ...
+# Subtest: coaxial port follows turret; hull port stays fixed while turret turns, for player and AI
+ok 5 - coaxial port follows turret; hull port stays fixed while turret turns, for player and AI
+  ---
+  duration_ms: 2.1995
+  type: 'test'
+  ...
+# Subtest: fixed-gun ports use full-sprite scale, aspect ratio, body angle and offsets
+ok 6 - fixed-gun ports use full-sprite scale, aspect ratio, body angle and offsets
+  ---
+  duration_ms: 0.2925
+  type: 'test'
+  ...
+# Subtest: uncalibrated port returns null so legacy defaults remain available
+ok 7 - uncalibrated port returns null so legacy defaults remain available
+  ---
+  duration_ms: 153.37
+  type: 'test'
+  ...
+# Subtest: burst starts exactly at calibrated port and aims from that port at the target
+ok 8 - burst starts exactly at calibrated port and aims from that port at the target
+  ---
+  duration_ms: 137.4494
+  type: 'test'
+  ...
+# Subtest: hull-only and coaxial-only fire each use one port; combined fire uses both
+ok 9 - hull-only and coaxial-only fire each use one port; combined fire uses both
+  ---
+  duration_ms: 120.1109
+  type: 'test'
+  ...
+# Subtest: click positioning writes fractional source coordinates to the selected weapon only
+ok 10 - click positioning writes fractional source coordinates to the selected weapon only
+  ---
+  duration_ms: 40.6479
+  type: 'test'
+  ...
+# Subtest: sherman: all installed PNGs are the approved pixels, rotated to runtime facing
+ok 11 - sherman: all installed PNGs are the approved pixels, rotated to runtime facing
+  ---
+  duration_ms: 26.3409
+  type: 'test'
+  ...
+# Subtest: sherman: exposed ring, wreck footprint and mounted turret agree
+ok 12 - sherman: exposed ring, wreck footprint and mounted turret agree
+  ---
+  duration_ms: 10.393
+  type: 'test'
+  ...
+# Subtest: sherman76: all installed PNGs are the approved pixels, rotated to runtime facing
+ok 13 - sherman76: all installed PNGs are the approved pixels, rotated to runtime facing
+  ---
+  duration_ms: 18.3984
+  type: 'test'
+  ...
+# Subtest: sherman76: exposed ring, wreck footprint and mounted turret agree
+ok 14 - sherman76: exposed ring, wreck footprint and mounted turret agree
+  ---
+  duration_ms: 8.2115
+  type: 'test'
+  ...
+# Subtest: sherman_jumbo: all installed PNGs are the approved pixels, rotated to runtime facing
+ok 15 - sherman_jumbo: all installed PNGs are the approved pixels, rotated to runtime facing
+  ---
+  duration_ms: 18.483
+  type: 'test'
+  ...
+# Subtest: sherman_jumbo: exposed ring, wreck footprint and mounted turret agree
+ok 16 - sherman_jumbo: exposed ring, wreck footprint and mounted turret agree
+  ---
+  duration_ms: 9.9326
+  type: 'test'
+  ...
+# Subtest: Sherman family living hull and wreck use identical runtime size in every facing
+ok 17 - Sherman family living hull and wreck use identical runtime size in every facing
+  ---
+  duration_ms: 0.938
+  type: 'test'
+  ...
+# Subtest: campaign turn exits align the turret with the final hull heading throughout the animation
+ok 18 - campaign turn exits align the turret with the final hull heading throughout the animation
+  ---
+  duration_ms: 2.2906
+  type: 'test'
+  ...
+# Subtest: Maus hull, turret, wreck and treads retain the configured dimensions regardless of footprint length
+ok 19 - Maus hull, turret, wreck and treads retain the configured dimensions regardless of footprint length
+  ---
+  duration_ms: 0.9491
+  type: 'test'
+  ...
+# Subtest: two-hex tread ends follow the rendered translating hull: facing 0, turn -1, camera 0
+ok 20 - two-hex tread ends follow the rendered translating hull: facing 0, turn -1, camera 0
+  ---
+  duration_ms: 2.1644
+  type: 'test'
+  ...
+# Subtest: two-hex tread ends follow the rendered translating hull: facing 0, turn -1, camera 90
+ok 21 - two-hex tread ends follow the rendered translating hull: facing 0, turn -1, camera 90
+  ---
+  duration_ms: 1.1274
+  type: 'test'
+  ...
+# Subtest: two-hex tread ends follow the rendered translating hull: facing 0, turn 1, camera 0
+ok 22 - two-hex tread ends follow the rendered translating hull: facing 0, turn 1, camera 0
+  ---
+  duration_ms: 1.0292
+  type: 'test'
+  ...
+# Subtest: two-hex tread ends follow the rendered translating hull: facing 0, turn 1, camera 90
+ok 23 - two-hex tread ends follow the rendered translating hull: facing 0, turn 1, camera 90
+  ---
+  duration_ms: 4.429
+  type: 'test'
+  ...
+# Subtest: two-hex tread ends follow the rendered translating hull: facing 1, turn -1, camera 0
+ok 24 - two-hex tread ends follow the rendered translating hull: facing 1, turn -1, camera 0
+  ---
+  duration_ms: 0.8652
+  type: 'test'
+  ...
+# Subtest: two-hex tread ends follow the rendered translating hull: facing 1, turn -1, camera 90
+ok 25 - two-hex tread ends follow the rendered translating hull: facing 1, turn -1, camera 90
+  ---
+  duration_ms: 0.6054
+  type: 'test'
+  ...
+# Subtest: two-hex tread ends follow the rendered translating hull: facing 1, turn 1, camera 0
+ok 26 - two-hex tread ends follow the rendered translating hull: facing 1, turn 1, camera 0
+  ---
+  duration_ms: 0.5781
+  type: 'test'
+  ...
+# Subtest: two-hex tread ends follow the rendered translating hull: facing 1, turn 1, camera 90
+ok 27 - two-hex tread ends follow the rendered translating hull: facing 1, turn 1, camera 90
+  ---
+  duration_ms: 0.6053
+  type: 'test'
+  ...
+# Subtest: two-hex tread ends follow the rendered translating hull: facing 2, turn -1, camera 0
+ok 28 - two-hex tread ends follow the rendered translating hull: facing 2, turn -1, camera 0
+  ---
+  duration_ms: 0.4711
+  type: 'test'
+  ...
+# Subtest: two-hex tread ends follow the rendered translating hull: facing 2, turn -1, camera 90
+ok 29 - two-hex tread ends follow the rendered translating hull: facing 2, turn -1, camera 90
+  ---
+  duration_ms: 0.3909
+  type: 'test'
+  ...
+# Subtest: two-hex tread ends follow the rendered translating hull: facing 2, turn 1, camera 0
+ok 30 - two-hex tread ends follow the rendered translating hull: facing 2, turn 1, camera 0
+  ---
+  duration_ms: 0.3853
+  type: 'test'
+  ...
+# Subtest: two-hex tread ends follow the rendered translating hull: facing 2, turn 1, camera 90
+ok 31 - two-hex tread ends follow the rendered translating hull: facing 2, turn 1, camera 90
+  ---
+  duration_ms: 0.3607
+  type: 'test'
+  ...
+# Subtest: two-hex tread ends follow the rendered translating hull: facing 3, turn -1, camera 0
+ok 32 - two-hex tread ends follow the rendered translating hull: facing 3, turn -1, camera 0
+  ---
+  duration_ms: 0.4203
+  type: 'test'
+  ...
+# Subtest: two-hex tread ends follow the rendered translating hull: facing 3, turn -1, camera 90
+ok 33 - two-hex tread ends follow the rendered translating hull: facing 3, turn -1, camera 90
+  ---
+  duration_ms: 0.3937
+  type: 'test'
+  ...
+# Subtest: two-hex tread ends follow the rendered translating hull: facing 3, turn 1, camera 0
+ok 34 - two-hex tread ends follow the rendered translating hull: facing 3, turn 1, camera 0
+  ---
+  duration_ms: 0.3788
+  type: 'test'
+  ...
+# Subtest: two-hex tread ends follow the rendered translating hull: facing 3, turn 1, camera 90
+ok 35 - two-hex tread ends follow the rendered translating hull: facing 3, turn 1, camera 90
+  ---
+  duration_ms: 0.4432
+  type: 'test'
+  ...
+# Subtest: two-hex tread ends follow the rendered translating hull: facing 4, turn -1, camera 0
+ok 36 - two-hex tread ends follow the rendered translating hull: facing 4, turn -1, camera 0
+  ---
+  duration_ms: 0.3475
+  type: 'test'
+  ...
+# Subtest: two-hex tread ends follow the rendered translating hull: facing 4, turn -1, camera 90
+ok 37 - two-hex tread ends follow the rendered translating hull: facing 4, turn -1, camera 90
+  ---
+  duration_ms: 0.3429
+  type: 'test'
+  ...
+# Subtest: two-hex tread ends follow the rendered translating hull: facing 4, turn 1, camera 0
+ok 38 - two-hex tread ends follow the rendered translating hull: facing 4, turn 1, camera 0
+  ---
+  duration_ms: 0.3298
+  type: 'test'
+  ...
+# Subtest: two-hex tread ends follow the rendered translating hull: facing 4, turn 1, camera 90
+ok 39 - two-hex tread ends follow the rendered translating hull: facing 4, turn 1, camera 90
+  ---
+  duration_ms: 0.3702
+  type: 'test'
+  ...
+# Subtest: two-hex tread ends follow the rendered translating hull: facing 5, turn -1, camera 0
+ok 40 - two-hex tread ends follow the rendered translating hull: facing 5, turn -1, camera 0
+  ---
+  duration_ms: 0.3248
+  type: 'test'
+  ...
+# Subtest: two-hex tread ends follow the rendered translating hull: facing 5, turn -1, camera 90
+ok 41 - two-hex tread ends follow the rendered translating hull: facing 5, turn -1, camera 90
+  ---
+  duration_ms: 0.3533
+  type: 'test'
+  ...
+# Subtest: two-hex tread ends follow the rendered translating hull: facing 5, turn 1, camera 0
+ok 42 - two-hex tread ends follow the rendered translating hull: facing 5, turn 1, camera 0
+  ---
+  duration_ms: 0.4118
+  type: 'test'
+  ...
+# Subtest: two-hex tread ends follow the rendered translating hull: facing 5, turn 1, camera 90
+ok 43 - two-hex tread ends follow the rendered translating hull: facing 5, turn 1, camera 90
+  ---
+  duration_ms: 0.3549
+  type: 'test'
+  ...
+# Subtest: the already-laid portion of a steering trail stays stable as the animation advances
+ok 44 - the already-laid portion of a steering trail stays stable as the animation advances
+  ---
+  duration_ms: 0.8212
+  type: 'test'
+  ...
+# Subtest: two-hex steering eases symmetrically into and out of the bend
+ok 45 - two-hex steering eases symmetrically into and out of the bend
+  ---
+  duration_ms: 0.1431
+  type: 'test'
+  ...
+# Subtest: player and AI turrets preserve their hull-relative angle throughout circular turns
+ok 46 - player and AI turrets preserve their hull-relative angle throughout circular turns
+  ---
+  duration_ms: 6.8301
+  type: 'test'
+  ...
+# Subtest: single-hex pivots retain their original position and facing animation
+ok 47 - single-hex pivots retain their original position and facing animation
+  ---
+  duration_ms: 0.3847
+  type: 'test'
+  ...
+# Subtest: the scene draws translating turn paths through its normal tread renderer
+ok 48 - the scene draws translating turn paths through its normal tread renderer
+  ---
+  duration_ms: 0.7193
+  type: 'test'
+  ...
+# Subtest: straight two-hex trails start at the rendered midpoint, with configured hull offsets
+ok 49 - straight two-hex trails start at the rendered midpoint, with configured hull offsets
+  ---
+  duration_ms: 0.352
+  type: 'test'
+  ...
+# Subtest: turret ring, excluded origin hex and blue target directions start at the rear turret hex
+ok 50 - turret ring, excluded origin hex and blue target directions start at the rear turret hex
+  ---
+  duration_ms: 0.6673
+  type: 'test'
+  ...
+# Subtest: player and AI aiming derive the direction from the turret cell, not the front anchor
+ok 51 - player and AI aiming derive the direction from the turret cell, not the front anchor
+  ---
+  duration_ms: 0.5908
+  type: 'test'
+  ...
+# Subtest: rotation-only clicks use the rear-cell distance limit, including a boundary rejected from the front
+ok 52 - rotation-only clicks use the rear-cell distance limit, including a boundary rejected from the front
+  ---
+  duration_ms: 0.4985
+  type: 'test'
+  ...
+# Subtest: Maus cannon effects start at the rendered barrel tip for player and AI in all six hull headings
+ok 53 - Maus cannon effects start at the rendered barrel tip for player and AI in all six hull headings
+  ---
+  duration_ms: 2.0818
+  type: 'test'
+  ...
+1..53
+# tests 53
+# suites 0
+# pass 53
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1290.9459

@@ -32,6 +32,28 @@ import {
 } from './PlayerActionDB';
 import { ShermanCrew, TerrainType } from './types';
 
+/** Assigned before tray sorting. A returned partner keeps its identity and original face. */
+export interface ActionDieSlot {
+  type?: 'attack' | 'movement';
+  pip: number;
+  used: boolean;
+  rollId?: string;
+  carried?: boolean;
+  returned?: boolean;
+}
+
+/** The reserve is outside the tray only between the mixed phase and next turn's roll. */
+export interface ReservedDie {
+  type: 'attack' | 'movement';
+  pip: number;
+  rollId: string;
+}
+
+export function canReserveDie(die: ActionDieSlot): die is ActionDieSlot & ReservedDie {
+  return !!die.rollId && (die.type === 'movement' || die.type === 'attack')
+    && !die.used && !die.carried && !die.returned;
+}
+
 // ---------- 动作分类 ----------
 
 /**
@@ -120,6 +142,7 @@ export interface ActionDicePoolOpts {
   /** 战役强化等系统在钳制前追加的阶段骰修正。 */
   externalBonus?: number;
   externalBonusForTerrain?: (terrain: TerrainType) => number;
+  crewBonusForTerrain?: (terrain: TerrainType, phase: ActionDiceSubPhase) => number;
   /** 硬核模式使用独立骰池，并在移动阶段加入当前坦克机动属性。 */
   hardcore?: boolean;
   mobility?: number;
@@ -165,6 +188,7 @@ export function actionDicePool(opts: ActionDicePoolOpts): number {
   }
 
   n += opts.externalBonusForTerrain?.(opts.terrain) ?? opts.externalBonus ?? 0;
+  n += opts.crewBonusForTerrain?.(opts.terrain, opts.subPhase) ?? 0;
 
   const capped = cfg.capMax == null ? n : Math.min(cfg.capMax, n);
   const minimum = opts.hardcore ? Math.max(1, cfg.capMin) : cfg.capMin;

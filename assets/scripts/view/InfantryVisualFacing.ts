@@ -75,7 +75,7 @@ function shapeDistance(a: FormationShape, b: FormationShape, exactGap = false): 
 export function infantryOffsetsAvoidingHulls(
   hexSize: number,
   offsets: readonly SquadOffset[],
-  hulls: readonly WreckBody[],
+  hulls: readonly (WreckBody & { avoidOnly?: boolean })[],
   soldierRadii: readonly number[],
   footprints?: readonly InfantryFootprint[],
   standingArea?: InfantryStandingArea,
@@ -111,11 +111,10 @@ export function infantryOffsetsAvoidingHulls(
       for (const body of bodies) {
         const distance = shapeDistance(shape, body, true);
         overlap += Math.max(0, gap - distance) ** 2;
-        nearest = Math.min(nearest, distance);
+        if (!body.avoidOnly) nearest = Math.min(nearest, distance);
       }
-      // Keep the actual sprite edge about 1–2 px from the hull, rather than
-      // preserving a distant triangle or a large circumscribed-circle margin.
-      return overlap * (area ? 100 : 10000) + (bodies.length ? Math.max(0, nearest - gap) ** 2 * 1000 : 0)
+      // Only intact tanks attract soldiers to within 1–2 px of the hull.
+      return overlap * (area ? 100 : 10000) + (Number.isFinite(nearest) ? Math.max(0, nearest - gap) ** 2 * 1000 : 0)
         + ((shape.x - origin.x) ** 2 + (shape.y - origin.y) ** 2) * 0.1;
     };
     const candidates: Candidate[] = [], seen = new Set<string>();
@@ -214,7 +213,7 @@ export function infantrySpriteAngle(direction: Direction): number {
   return Math.round(angle * 1_000_000) / 1_000_000;
 }
 
-/** Returns the wide formation when a squad shares its hex with a live unit or tank wreck. */
+/** Returns the wide formation when a squad shares its hex with a live unit. */
 export function infantrySquadOffsets(hexSize: number, coLocateOtherUnit: boolean): Array<{ ox: number; oy: number }> {
   const teamRadius = hexSize * 0.5;
   const ringR = coLocateOtherUnit ? hexSize * 0.58 : teamRadius * 0.546;

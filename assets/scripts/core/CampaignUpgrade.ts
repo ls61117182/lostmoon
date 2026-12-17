@@ -1,4 +1,6 @@
+import { classifyMoveDie } from './ActionDice';
 import type { ActionDiceSubPhase } from './ActionDice';
+import { BUILD_FEATURES, profileStorageKey } from './BuildProfile';
 import {
   CAMPAIGN_UPGRADE_BY_ID,
   CAMPAIGN_UPGRADES,
@@ -10,6 +12,52 @@ import { resolvedLoadedShell, mainGunReloadProgress, reloadDifficulty, isMainGun
 import type { ShellType, TerrainType, Unit } from './types';
 
 export const HVAP_AMMO_CAPACITY = 2;
+
+export type CampaignUpgradeTrial = { id: 'adjacent_move' | 'paired_refund' | 'chosen_reserve'; mode: 'assigned' | 'pool' };
+
+/** One experiment per campaign. Older builds stored only the adjacent-move mode. */
+export function savedUpgradeTrial(saved: { upgradeTrial?: CampaignUpgradeTrial | null; adjacentMoveTrial?: string }): CampaignUpgradeTrial | null {
+  if (!BUILD_FEATURES.localPlaytest) return null;
+  const trial = saved.upgradeTrial;
+  if (trial === undefined && (saved.adjacentMoveTrial === 'assigned' || saved.adjacentMoveTrial === 'pool')) {
+    return { id: 'adjacent_move', mode: saved.adjacentMoveTrial };
+  }
+  return (trial?.id === 'adjacent_move' || trial?.id === 'paired_refund' || trial?.id === 'chosen_reserve')
+    && (trial.mode === 'assigned' || trial.mode === 'pool') ? trial : null;
+}
+
+export function campaignUpgradeTrial(value?: CampaignUpgradeTrial | null): CampaignUpgradeTrial | null {
+  if (!BUILD_FEATURES.localPlaytest) return null;
+  const key = profileStorageKey('sherman_upgrade_trial_v1');
+  try {
+    if (value !== undefined) localStorage.setItem(key, JSON.stringify(value));
+    const saved = localStorage.getItem(key);
+    return savedUpgradeTrial(saved == null
+      ? { adjacentMoveTrial: localStorage.getItem(profileStorageKey('sherman_adjacent_move_trial_v1')) ?? undefined }
+      : { upgradeTrial: JSON.parse(saved) });
+  } catch { return null; }
+}
+
+type MovementSlot = import('./ActionDice').ActionDieSlot;
+/** One payment per distinct adjacent face. Identical dice are interchangeable in tray order. */
+export function adjacentMovePartners(dice: readonly MovementSlot[], index: number, transmission: boolean): number[] {
+  const eligible = (d: MovementSlot | undefined) => {
+    if (!d || d.type !== 'movement' || d.used || d.returned) return false;
+    const action = classifyMoveDie(d.pip);
+    return action === 'turn' || (action === 'reverse' && !transmission);
+  };
+  const first = dice[index];
+  if (!eligible(first)) return [];
+  const seen = new Set<number>();
+  const partners: number[] = [];
+  dice.forEach((d, i) => {
+    if (eligible(d) && Math.abs(first.pip - d.pip) === 1 && !seen.has(d.pip)) {
+      seen.add(d.pip);
+      partners.push(i);
+    }
+  });
+  return partners;
+}
 
 /** Advance loading; finite ammunition leaves reserve only when loading completes. */
 export function loadCampaignShell(sherman: Unit, nextShell: ShellType): boolean {
@@ -49,15 +97,22 @@ export function drawCampaignUpgradeCandidates(
   rng: RNG,
   acquired: readonly CampaignUpgradeId[],
   count = 3,
+  trial: CampaignUpgradeTrial | null = null,
 ): CampaignUpgradeId[] {
   const acquiredSet = new Set(acquired);
-  const pool = CAMPAIGN_UPGRADES.map(def => def.id).filter(id => !acquiredSet.has(id));
+  // The automatic and manual reserves compete for one slot. Only one can be acquired.
+  const pool = CAMPAIGN_UPGRADES.map(def => def.id).filter(id => !acquiredSet.has(id)
+    && !(id === 'ammo_handling_optimization' && acquiredSet.has('chosen_reserve')));
+  const include = BUILD_FEATURES.localPlaytest && trial && !acquiredSet.has(trial.id)
+    && !(trial.id === 'chosen_reserve' && acquiredSet.has('ammo_handling_optimization'));
+  if (include && trial.mode === 'pool') pool.push(trial.id);
   const out: CampaignUpgradeId[] = [];
   while (pool.length > 0 && out.length < count) {
     const index = Math.floor(rng.next() * pool.length);
     out.push(pool.splice(index, 1)[0]);
   }
-  return out;
+  // A fixed grant must consume the same draws as a baseline run.
+  return include && trial.mode === 'assigned' && count > 0 ? [trial.id] : out;
 }
 
 export function campaignUpgradeDiceBonus(

@@ -13,6 +13,8 @@ const GameSession = { gameMode: 'hardcore' };
 const Scene = require('./helpers/BattleSceneMethods.cjs')([
   'canPlayerMainGunAttack', 'selectAIShootTarget', 'selectAIMGTarget',
   'canAIMainGunResolveSelectedTarget', 'tryAIMGAttack', 'tankMachineGunContext', 'tryAttack', 'tryMGAttack',
+  'playerWeaponContext', 'playerMainGunContext', 'playerMainGunTargetRejection',
+  'playerMGContext', 'playerMGTargetRejection',
 ], { ...rules, GameSession, t: key => key, Color: class {} });
 
 function fixture(weather = 'fog', distance = 4) {
@@ -29,7 +31,8 @@ function fixture(weather = 'fog', distance = 4) {
   Object.assign(scene, { mission: { map, sherman: attacker, smokeHexes: new Set(), data: { weather } },
     outcome: 'ongoing', currentWeather: () => weather,
     playerStep: 'attack', selectedGunDieIdx: 0, selectedMGDieIdx: 0, phaseDice: [{ used: false }],
-    battleLogI18n() {}, spawnFloater() {},
+    battleLogI18n() {}, spawnFloater() {}, showGunAimWarning() {},
+    isHexVisible: pos => scene.isUnitVisible({ pos }),
     isUnitVisible: unit => rules.computePlayerVisibleHexes(map, attacker, [sender], true, weather, scene.mission.smokeHexes)
       .has(rules.HexMap.keyOf(unit.pos)),
     allUnits: () => [attacker, sender, target],

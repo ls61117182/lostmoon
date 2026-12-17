@@ -2,13 +2,18 @@ import {
   BlockInputEvents, Color, EventTouch, Graphics, HorizontalTextAlignment, JsonAsset,
   Label, Mask, Node, ScrollView, UITransform, Vec2, Vec3, VerticalTextAlignment, resources,
 } from 'cc';
-import { t } from '../core/Lang';
+import { getLang, t } from '../core/Lang';
+import { areaGoalText, areaGoals, areaModeText, mainCount } from '../core/AreaObjectives';
 import { europeanTerrainLook, seasonalTerrainRGB } from '../core/TerrainSeason';
 import { BUILD_FEATURES } from '../core/BuildProfile';
-import { CAMPAIGNS, getCampaign } from '../core/CampaignDB';
+import { campaignUpgradeDefinition, campaignUpgradeTrial } from '../core/CampaignUpgrade';
+import type { CampaignUpgradeTrial } from '../core/CampaignUpgrade';
+import { CAMPAIGNS, getCampaign, JUNCTION_ID, NORMANDY_ID, STANDARD_ID } from '../core/CampaignDB';
+import { standardMissions, standardBrief, type RoadChallenge } from '../core/StandardCampaign';
+import { normandyBrief, normandyMissions } from '../core/NormandyCampaign';
+import { junctionMissions, routeBrief } from '../core/CampaignRoutes';
 import { getChapterLevels, getRandomMissionLevels, LevelMeta, MenuProgress } from '../core/LevelDB';
 import { CustomMissionStore } from '../core/CustomMissionStore';
-import { GameMode } from '../core/GameMode';
 import type { MissionData, TileDef } from '../core/types';
 import { axialToPixel, offsetToAxial } from '../core/HexGrid';
 import { bindButtonPressScale } from './ButtonFeedback';
@@ -24,11 +29,10 @@ const C = {
 
 export interface OperationsActions {
   back(): void;
-  start(level: LevelMeta): void;
-  mode(): GameMode;
-  setMode(mode: GameMode): void;
+  start(level: LevelMeta, challenge?: RoadChallenge): void;
   editor(): void;
   tankDebug(): void;
+  playtestRecords(): void;
   tankPicker(): void;
   prototype3d(): void;
 }
@@ -129,6 +133,7 @@ export class MenuOperations {
     const tools: Array<{ id: string; title: string; desc: string; run(): void }> = [];
     if (BUILD_FEATURES.tankVisualDebugger) tools.push({ id: 'TankDebug', title: 'menu.operations.tankDebug', desc: 'menu.operations.tankDebugHint', run: this.actions.tankDebug });
     if (BUILD_FEATURES.playerTankSelection) tools.push({ id: 'TankPicker', title: 'menu.tankSelect.title', desc: 'menu.operations.tankPickerHint', run: this.actions.tankPicker });
+    if (BUILD_FEATURES.localPlaytest) tools.push({ id: 'PlaytestRecords', title: 'playtest.title', desc: 'playtest.toolHint', run: this.actions.playtestRecords });
     if (BUILD_FEATURES.testChapter) {
       tools.push({ id: 'Prototype3D', title: 'menu.operations.prototype3d', desc: 'menu.operations.prototype3dHint', run: this.actions.prototype3d });
       const test = getChapterLevels('test').find(level => level.entryKind !== 'random');
@@ -138,13 +143,33 @@ export class MenuOperations {
     }
     tools.forEach((tool, i) => {
       const x = -295 + (i % 2) * 590;
-      const y = 170 - Math.floor(i / 2) * 168;
-      const card = this.button(root, tool.id, '', x, y, 552, 150, tool.run);
+      const y = 182 - Math.floor(i / 2) * 145;
+      const card = this.button(root, tool.id, '', x, y, 552, 132, tool.run);
       this.label(card.node, `0${i + 1}`, -210, 42, 70, 34, 25, C.gold, true);
       this.label(card.node, t(tool.title), 38, 42, 396, 34, 23, C.text, true);
       this.label(card.node, t(tool.desc), 0, -8, 470, 52, 17, C.muted, true);
-      this.label(card.node, t('menu.operations.openTool'), 0, -55, 470, 22, 14, C.gold, true);
+      this.label(card.node, t('menu.operations.openTool'), 0, -48, 470, 22, 14, C.gold, true);
     });
+    if (BUILD_FEATURES.localPlaytest) {
+      this.label(root, t('trial.label'), -419, -262, 290, 40, 18, C.gold);
+      let selected = campaignUpgradeTrial();
+      const refresh: (() => void)[] = [];
+      const choice = (name: string, text: string, x: number, y: number, trial: CampaignUpgradeTrial | null) => {
+        const active = () => selected?.id === trial?.id && selected?.mode === trial?.mode;
+        const button = this.button(root, name, text, x, y, 252, 44, () => {
+          selected = campaignUpgradeTrial(trial);
+          refresh.forEach(draw => draw());
+        }, active(), 18);
+        refresh.push(() => button.draw(active()));
+      };
+      choice('UpgradeTrial_off', t('trial.off'), -419, -313, null);
+      (['adjacent_move', 'paired_refund', 'chosen_reserve'] as const).forEach((id, i) => {
+        const y = -211 - 51 * i;
+        this.label(root, t(campaignUpgradeDefinition(id).nameKey), -135, y, 246, 42, 19, C.text);
+        choice(id + '_assigned', t('trial.assigned'), 139, y, { id, mode: 'assigned' });
+        choice(id + '_pool', t('trial.pool'), 412, y, { id, mode: 'pool' });
+      });
+    }
   }
 
   refreshCustomCatalog() {
@@ -173,6 +198,9 @@ export class MenuOperations {
       }
       this.renderPreview(preview, level, missions, hidden);
     };
+    if (campaign?.id === NORMANDY_ID) { accept(normandyMissions()); return; }
+    if (campaign?.id === STANDARD_ID) { accept(standardMissions()); return; }
+    if (campaign?.id === JUNCTION_ID) { accept(junctionMissions('east')); return; }
     if (hidden) { accept([]); return; }
     if (level.entryKind === 'custom') {
       const pkg = level.customPackageId ? CustomMissionStore.load(level.customPackageId) : null;
@@ -190,18 +218,24 @@ export class MenuOperations {
 
   private renderPreview(parent: Node, level: LevelMeta, missions: MissionData[], hidden: boolean) {
     const campaign = level.campaignId ? getCampaign(level.campaignId) : undefined;
+    const fork = campaign?.id === JUNCTION_ID, en = getLang() === 'en';
     const mapCount = campaign?.generator ? 3 : campaign ? campaign.segments.length : 1;
     const mapW = 708 / mapCount;
     for (let i = 0; i < mapCount; i++) {
       const frame = this.panel(parent, `MapPreview_${i}`, -354 + mapW * (i + 0.5), 87, mapW - 8, 188, C.inset);
       this.drawMap(frame, missions[i], hidden, mapW - 30, 158, !!campaign);
-      if (campaign) this.label(frame, `${i + 1} / ${mapCount}`, 0, -79, mapW - 16, 18, 12, C.gold);
+      if (campaign) this.label(frame, fork && i === 1 ? (en ? '2 / 3 · East example' : '2 / 3 · 东线示例')
+        : `${i + 1} / ${mapCount}`, 0, -79, mapW - 16, 18, 12, C.gold);
     }
     const counts = new Map<string, number>();
     missions.forEach(mission => mission.enemies.forEach(enemy => counts.set(enemy.kind, (counts.get(enemy.kind) ?? 0) + 1)));
     const enemies = hidden ? t('menu.operations.unknownEnemies')
       : Array.from(counts.entries()).map(([kind, count]) => `${t(`unit.name.${kind}`)} × ${count}`).join('    ') || t('menu.operations.noEnemies');
-    const description = hidden ? t('menu.operations.randomDescription')
+    const description = campaign?.id === STANDARD_ID ? standardBrief(en) : campaign?.id === NORMANDY_ID ? normandyBrief(en) : fork ? [
+      en ? 'Choose an exit at the crossroads. Confirm to lock the route.' : '第一段驶出岔路口，确认撤离时锁定路线。',
+      ...routeBrief('north', en), ...routeBrief('east', en),
+      en ? 'Both routes lead to the same rendezvous in stage 3.' : '第三段两线汇合，抵达集结点。',
+    ].join('\n') : hidden ? t('menu.operations.randomDescription')
       : missions.map((m, i) => `${campaign ? `${i + 1}. ` : ''}${this.briefing(m, level.entryKind === 'custom')}`).join('\n\n');
     this.label(parent, t('menu.operations.briefing'), 0, -24, 696, 24, 15, C.gold, true);
     const contentHeight = Math.max(70, 26 * (description.split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 36)), 0)));
@@ -210,22 +244,15 @@ export class MenuOperations {
     brief.verticalAlign = VerticalTextAlignment.TOP;
     brief.lineHeight = 26;
     this.label(parent, `${t('menu.operations.enemies')}  ·  ${enemies}`, 0, -142, 696, 48, 17, C.text, true);
-    if (campaign) {
-      this.label(parent, t('menu.operations.hardcoreOnly'), -179, -198, 338, 44, 18, C.gold, true);
-    } else if (BUILD_FEATURES.gameModeSelection) {
-      let classic: ReturnType<MenuOperations['button']>;
-      let hardcore: ReturnType<MenuOperations['button']>;
-      const change = (mode: GameMode) => {
-        this.actions.setMode(mode);
-        classic.draw(mode === 'classic'); hardcore.draw(mode === 'hardcore');
-      };
-      classic = this.button(parent, 'ClassicMode', t('menu.mode.classic'), -299, -198, 98, 44,
-        () => change('classic'), this.actions.mode() === 'classic', 17);
-      hardcore = this.button(parent, 'HardcoreMode', t('menu.mode.hardcore'), -189, -198, 110, 44,
-        () => change('hardcore'), this.actions.mode() === 'hardcore', 17);
-    } else this.label(parent, t('menu.mode.hardcore'), -200, -198, 280, 40, 18, C.gold);
     const unlocked = level.alwaysUnlocked || level.entryKind === 'custom' || level.entryKind === 'random'
       || MenuProgress.isUnlocked(level.id, level.chapterId);
+    if (campaign?.id === STANDARD_ID && unlocked) {
+      const practice = (id: RoadChallenge) => { if (this.selected === level) this.actions.start(level, id); };
+      this.button(parent, 'FixedRescue', en ? 'Challenge · Rescue' : '固定挑战 · 雨中救援',
+        -239, -198, 220, 48, () => practice('rescue'), false, 17);
+      this.button(parent, 'FixedBreakout', en ? 'Puzzle · Breakout' : '残局 · 受损突围',
+        -9, -198, 220, 48, () => practice('breakout'), false, 17);
+    }
     this.button(parent, 'StartMission', t(unlocked ? (campaign ? 'menu.operations.startCampaign' : 'menu.operations.startMission') : 'menu.operations.locked'),
       231, -198, 236, 48, () => { if (unlocked && this.selected === level) this.actions.start(level); }, true, 21);
   }
@@ -294,8 +321,26 @@ export class MenuOperations {
   private briefing(mission: MissionData, custom: boolean): string {
     // Several bundled legacy descriptions contain encoding damage and editor coordinates.
     // Derive player-facing briefings from the actual objective, preserving custom authors' text.
-    if (custom && mission.description) return mission.description;
     const objective = mission.objective;
+    if (objective.type === 'area' && objective.area) {
+      const plan = objective.area, en = getLang() === 'en';
+      return [custom && mission.description, (en ? 'Main · ' : '主目标 · ') + (plan.second ? areaModeText(plan, en) + ' · ' : '') + areaGoalText(plan.main, en),
+        plan.second && (en ? 'Main 2 · ' : '主条件 2 · ') + areaGoalText(plan.second, en, undefined, 1),
+        ...plan.optional.map((g, i) => (en ? 'Bonus ' : '可选 ') + g.stars + '★ · ' + areaGoalText(g, en, undefined, i + mainCount(plan))),
+        en ? 'Tap › to locate the target and briefly show its range. Drive off the map toward an exit flag.'
+          : '点 › 定位目标并短暂显示范围。撤离时需沿箭头驶出地图。',
+        plan.optional.some(g => g.offerTurn != null) && (en
+          ? 'Choose on the announced turn. Declining costs nothing. Victory does not wait for an invitation.'
+          : '邀请仅当回合可接。拒绝无惩罚，未接受的邀请不会延后胜利。'),
+        areaGoals(plan).some(g => g.kind === 'capture' || g.kind === 'hold')
+          && (en ? 'Capture and hold require uncontested control at round end.' : '占领与坚守按回合末判定，范围内须有符合条件的我方单位且无敌方单位。'),
+        plan.protectAlly != null && (en ? 'Protect ally #' : '保护友军 #') + (plan.protectAlly + 1),
+        (mission.usCasualtyLimit ?? 0) > 0 && (en ? 'Casualty limit ' : '伤亡上限 ') + mission.usCasualtyLimit,
+        plan.settlement === 'choice' ? (en ? 'Withdraw or risk continuing for bonuses.' : '主目标完成后可撤离，继续争取评价星仍有失败风险。')
+          : (en ? 'Victory immediately on main objective.' : '主目标完成后立即结算。')
+      ].filter(Boolean).join('\n');
+    }
+    if (custom && mission.description) return mission.description;
     const kinds = objective.kinds?.length ? objective.kinds : objective.kind ? [objective.kind] : [];
     let goal = '';
     if (objective.type === 'destroy_all_enemies' || objective.destroyAllEnemiesBeforeEvac) {

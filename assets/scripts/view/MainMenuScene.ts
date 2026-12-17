@@ -1,4 +1,8 @@
+import { openMainMenuLoginGate } from './MainMenuAuthModal';
+import { MainMenuPvpFlow } from './MainMenuPvpFlow';
+import { buildMainMenuHelpContent } from './MainMenuHelpModal';
 import { createMenuBackground } from './MenuBackground';
+import { createVolumeSlider } from './VolumeSlider';
 import { EXTRA_EUROPEAN_LOOKS, europeanTerrainLook, normalizeSeason, normalizeSnowCover, seasonalTerrainPath, seasonalTerrainRGB, seasonalFoliageRGB } from '../core/TerrainSeason';
 import type { SnowCover, Direction, Tile } from '../core/types';
 import { drawBeachEdge, drawBeachOverlays, drawSeawallJoints } from './BeachTerrainVisual';
@@ -11,7 +15,30 @@ import { setEditorFortification, setEditorFortificationConnection } from '../cor
 import { SLOPE_DIRECTIONS, tileHeight, editorCliffState, setEditorCliff, editorElevationTiles } from '../core/Elevation';
 import { ElevationRenderer } from './ElevationRenderer';
 import { supportMarkerVisuals } from './SupportMarkerVisual';
-import { BUILD_FEATURES } from '../core/BuildProfile';
+import { BUILD_FEATURES, GAME_BUILD, GAME_VERSION } from '../core/BuildProfile';
+import { readPlaytestRecords, readPlaytestLibrary, filterPlaytests, playtestExperiment, playtestStorageWarning } from '../core/PlaytestRecord';
+import type { PlaytestRecord } from '../core/PlaytestRecord';
+import {
+  lerp,
+  drawFieldPanel,
+  findCanvasAncestor,
+  findFirstCanvasNode,
+  readSaveSafe,
+  getAuthSession,
+  setAuthSession,
+  loadAuthAccounts,
+  writeAuthAccounts,
+  normalizeAuthName,
+  hasAuthAccount,
+  verifyAuthAccount,
+  saveAuthAccount,
+  buildCurrentServerProfile,
+  applyServerProfile,
+  serverAuthMessageKey,
+  authText,
+  type AuthSession,
+  type AuthAccount,
+} from './MainMenuUtils';
 /**
  * MainMenuScene —— 主菜单、全屏任务选择、独立存档入口与工具子页面。
  *
@@ -38,8 +65,10 @@ import {
   Vec3, VerticalTextAlignment, director, resources, Tween, tween,
 } from 'cc';
 import { getLang, setLang, t, LangCode } from '../core/Lang';
+import { areaConditionHint, areaGoals, areaGoalText, areaKindNames, areaModeText, areaUnitSide, areaUsesCell, areaUsesDuration, mainCount, lastOfferTurn, newAreaGoal, validateAreaPlan } from '../core/AreaObjectives';
+import { hexDistance, offsetToAxial } from '../core/HexGrid';
 import { GameSession } from '../core/GameSession';
-import { DEFAULT_GAME_MODE, GameMode, normalizeSelectedGameMode } from '../core/GameMode';
+import { requiresHardcoreRestart } from '../core/GameMode';
 import {
   PVP_DEFAULT_MISSION_PATH,
   PVP_FACTIONS,
@@ -67,9 +96,8 @@ import {
   getChapterLevels,
   getImportableMissionLevels,
 } from '../core/LevelDB';
-import { SaveData } from '../core/SaveLoad';
 import { loginServer, registerServer, ServerProfile, syncServerProfile } from '../core/AuthService';
-import { readActiveSaveRaw } from '../core/SaveSlot';
+import { backupLegacyMissionSave, getActiveSaveKey, readActiveSaveRaw } from '../core/SaveSlot';
 import { readCampaignRun } from '../core/CampaignRunStore';
 import { MenuOperations } from './MenuOperations';
 import { normalizeWeather } from '../core/Weather';
@@ -90,6 +118,7 @@ import {
 } from '../core/TerrainCatalog';
 import { isAntiTankGunKind, isFootKind, isTankKind } from '../core/types';
 import type { MissionData, MissionObjective, RoundEventConfig, SeasonType, TileDef, UnitKind, UnitLevel, UnitPlacement, WeatherType } from '../core/types';
+import { checkChallenge, parseEditorSeed, readChallengePackage } from '../core/EditorChallenge';
 import { validateRoundEvents } from '../core/RoundEvents';
 import { loadMission } from '../core/MissionLoader';
 import type { TurnEndEffectType, TurnEndEventRow } from '../core/TurnEndEventDB';
@@ -175,9 +204,6 @@ const MODAL_PANEL_BG      = MILITARY_UI.panel;
 const MODAL_PANEL_BORDER  = MILITARY_UI.border;
 const MODAL_CLOSE_BG      = new Color(134,  49,  42, 245);
 
-const SLIDER_TRACK        = new Color( 70,  80,  90, 255);
-const SLIDER_FILL         = new Color(170, 110,  50, 255);
-const SLIDER_THUMB        = new Color(240, 215, 150, 255);
 
 const LANG_BTN_IDLE       = new Color( 59,  64,  54, 235);
 const LANG_BTN_ACTIVE     = new Color(145,  95,  44, 245);
@@ -254,11 +280,8 @@ export class MainMenuScene extends Component {
   private continueTitleLabel: Label | null = null;
   private continueSubLabel: Label | null = null;
   private continueEnabled: boolean = false;
-  private gameMode: GameMode = DEFAULT_GAME_MODE;
   private operations: MenuOperations | null = null;
   private battleLoading = false;
-  private classicModeBtn: ButtonRefs | null = null;
-  private hardcoreModeBtn: ButtonRefs | null = null;
   private pvpEntryBtn: ButtonRefs | null = null;
   private playerTankSelectBtn: ButtonRefs | null = null;
   private playerTankSelectLabel: Label | null = null;
@@ -273,18 +296,14 @@ export class MainMenuScene extends Component {
 
   // 当前打开的模态；非 null 时主菜单点击被遮罩吞掉
   private modalRoot: Node | null = null;
-  private pvpUnlisten: (() => void) | null = null;
+  private pvpFlow: MainMenuPvpFlow | null = null;
 
   private authNameLabel: Label | null = null;
   private authStatusLabel: Label | null = null;
 
   // 设置 UI 组件引用（只在设置模态打开时有效）
   private settingsRefs: {
-    bgmFill: Graphics | null;
-    bgmThumb: Node | null;
     bgmLabel: Label | null;
-    sfxFill: Graphics | null;
-    sfxThumb: Node | null;
     sfxLabel: Label | null;
     langZhBtn: ButtonRefs | null;
     langEnBtn: ButtonRefs | null;
@@ -325,8 +344,6 @@ export class MainMenuScene extends Component {
     const menuState = MenuProgress.load();
     setLang(menuState.lang);
     this.selectedChapterId = getChapter(menuState.selectedChapterId) ? menuState.selectedChapterId : DEFAULT_CHAPTER_ID;
-    this.gameMode = menuState.gameMode;
-    GameSession.setGameMode(this.gameMode);
     this.selectedPlayerTankKind = menuState.selectedPlayerTankKind;
     GameSession.setSelectedPlayerTankKind(this.selectedPlayerTankKind);
 
@@ -462,11 +479,10 @@ export class MainMenuScene extends Component {
   private buildHomeNavigation() {
     this.operations = new MenuOperations(this.node, {
       back: () => {},
-      start: level => this.onClickLevel(level),
-      mode: () => this.gameMode,
-      setMode: mode => this.selectGameMode(mode),
+      start: (level, challenge) => this.onClickLevel(level, challenge),
       editor: () => this.loadLevelEditorScene(),
       tankDebug: () => this.openTankVisualDebugger(),
+      playtestRecords: () => this.openPlaytestRecords(),
       tankPicker: () => this.openPlayerTankPicker(),
       prototype3d: () => director.loadScene('prototype3d'),
     });
@@ -533,499 +549,50 @@ export class MainMenuScene extends Component {
     this.makeLabel(panel, t('menu.operations.saveUnavailable'), 0, -5, 510, 108, 20, TEXT_SUBTITLE);
   }
 
-  private buildGameModeSwitch() {
-    if (!BUILD_FEATURES.gameModeSelection) return;
-    const x = 390;
-    this.makeLabel(this.node, t('menu.mode.title'), x, 158, 280, 22, 16, TEXT_SUBTITLE);
-    this.classicModeBtn = this.makeRectButton(
-      this.node, x - 48, 126, 90, 38, MODE_BTN_IDLE,
-      () => this.selectGameMode('classic'),
-    );
-    this.classicModeBtn.label = this.makeLabel(
-      this.classicModeBtn.node, t('menu.mode.classic'), 0, 0, 84, 26, 18, TEXT_PRIMARY,
-    );
-    this.hardcoreModeBtn = this.makeRectButton(
-      this.node, x + 48, 126, 90, 38, MODE_BTN_IDLE,
-      () => this.selectGameMode('hardcore'),
-    );
-    this.hardcoreModeBtn.label = this.makeLabel(
-      this.hardcoreModeBtn.node, t('menu.mode.hardcore'), 0, 0, 84, 26, 18, TEXT_PRIMARY,
-    );
-    this.refreshGameModeSwitch();
-  }
-
-  private selectGameMode(mode: GameMode) {
-    if (!BUILD_FEATURES.gameModeSelection) return;
-    if (mode === this.gameMode) return;
-    this.gameMode = mode;
-    GameSession.setGameMode(mode);
-    MenuProgress.setGameMode(mode);
-    this.refreshGameModeSwitch();
-  }
-
-  private refreshGameModeSwitch() {
-    for (const [mode, button] of [
-      ['classic', this.classicModeBtn], ['hardcore', this.hardcoreModeBtn],
-    ] as const) {
-      const active = this.gameMode === mode;
-      button?.redraw(active ? MODE_BTN_ACTIVE : MODE_BTN_IDLE, { border: active });
-      if (button?.label) button.label.color = active ? TEXT_TITLE : TEXT_PRIMARY;
+  private ensurePvpFlow(): MainMenuPvpFlow {
+    if (!this.pvpFlow) {
+      this.pvpFlow = new MainMenuPvpFlow({
+        layer: this.node.layer,
+        palette: {
+          textTitle: TEXT_TITLE,
+          textPrimary: TEXT_PRIMARY,
+          textSubtitle: TEXT_SUBTITLE,
+          textDisabled: TEXT_DISABLED,
+          textDivider: TEXT_DIVIDER,
+          textOutline: TEXT_OUTLINE,
+          menuDivider: MENU_DIVIDER,
+          modalPanelBorder: MODAL_PANEL_BORDER,
+          modalCloseBg: MODAL_CLOSE_BG,
+          iconBtnBg: ICON_BTN_BG,
+          btnContinue: BTN_CONTINUE,
+          btnContinueDisable: BTN_CONTINUE_DISABLE,
+          btnLevelUnlocked: BTN_LEVEL_UNLOCKED,
+          btnLevelLocked: BTN_LEVEL_LOCKED,
+          modeBtnActive: MODE_BTN_ACTIVE,
+        },
+        openModal: (title, width, height) => this.openModal(title, width, height),
+        closeModal: immediate => this.closeModal(immediate),
+        setModalName: name => { if (this.modalRoot) this.modalRoot.name = name; },
+        makeRectButton: (parent, x, y, w, h, color, onClick) =>
+          this.makeRectButton(parent, x, y, w, h, color, onClick),
+        makeLabel: (parent, text, x, y, w, h, fontSize, color) =>
+          this.makeLabel(parent, text, x, y, w, h, fontSize, color),
+        makeInputField: (parent, x, y, w, h, placeholder, isPassword, initialValue) =>
+          this.makeInputField(parent, x, y, w, h, placeholder, isPassword, initialValue),
+        onStartPvpBattle: () => {
+          this.loadBattleScene();
+        },
+      });
     }
-  }
-
-  private buildPvpEntryButton() {
-    const btn = this.makeRectButton(
-      this.node, -390, 126, 220, 58, new Color(82, 96, 72, 245),
-      () => this.openPvpHome(),
-    );
-    btn.node.name = 'PvpEntryButton';
-    this.pvpEntryBtn = btn;
-
-    const title = this.makeLabel(btn.node, 'PVP 对战', 0, 10, 200, 28, 24, TEXT_PRIMARY);
-    title.enableOutline = true;
-    title.outlineColor = TEXT_OUTLINE;
-    title.outlineWidth = 2;
-    const sub = this.makeLabel(btn.node, '硬核 1V1', 0, -14, 200, 20, 15, TEXT_SUBTITLE);
-    sub.enableOutline = true;
-    sub.outlineColor = TEXT_OUTLINE;
-    sub.outlineWidth = 1;
+    return this.pvpFlow;
   }
 
   private openPvpHome() {
-    this.clearPvpListener();
-    this.closeModal(true);
-    const { panel } = this.openModal('PVP 对战', 900, 560);
-    if (this.modalRoot) this.modalRoot.name = 'PvpHome';
-
-    this.makeLabel(panel, '硬核模式 1V1 · 击毁对方主角坦克获胜',
-      0, 184, 760, 28, 20, TEXT_SUBTITLE);
-
-    this.makePvpLargeButton(panel, -260, 54, '自动匹配', '选择阵营后进入匹配队列',
-      () => this.openPvpFactionSelect('matchmaking'));
-    this.makePvpLargeButton(panel, 0, 54, '创建房间', '房主为单数玩家',
-      () => this.openPvpFactionSelect('room'));
-    this.makePvpLargeButton(panel, 260, 54, '加入房间', '输入房间号加入对局',
-      () => this.openPvpJoinRoom());
-
-    this.makeLabel(panel, '选择匹配方式', 0, -164, 760, 26, 18, TEXT_DISABLED);
+    this.ensurePvpFlow().openHome();
   }
 
   private clearPvpListener() {
-    if (this.pvpUnlisten) this.pvpUnlisten();
-    this.pvpUnlisten = null;
-  }
-
-  private listenPvp(statusLabel: Label | null, onMatchStarted?: (session: PvpSessionConfig) => void) {
-    this.clearPvpListener();
-    this.pvpUnlisten = PvpService.addListener((event: PvpServerEvent) => {
-      switch (event.type) {
-        case 'connected':
-          if (statusLabel) statusLabel.string = `已连接服务器：${event.username}`;
-          break;
-        case 'waiting':
-          if (statusLabel) statusLabel.string = `正在匹配，对局中你将作为 ${pvpParityLabel(event.parity)}`;
-          break;
-        case 'roomCreated':
-          if (statusLabel) statusLabel.string = `房间号：${event.roomCode}，等待对手加入`;
-          break;
-        case 'matchStarted':
-          this.clearPvpListener();
-          onMatchStarted?.(event.session);
-          GameSession.startPvpBattle(event.session);
-          this.gameMode = 'hardcore';
-          MenuProgress.setGameMode('hardcore');
-          this.loadBattleScene();
-          break;
-        case 'closed':
-          if (statusLabel) statusLabel.string = `连接已关闭：${event.reason}`;
-          break;
-        case 'error':
-          if (statusLabel) statusLabel.string = `PVP 错误：${event.message}`;
-          break;
-        default:
-          break;
-      }
-    });
-  }
-
-  private makePvpLargeButton(parent: Node, x: number, y: number, title: string, subtitle: string, onClick: () => void) {
-    const btn = this.makeRectButton(parent, x, y, 220, 150, BTN_LEVEL_UNLOCKED, onClick);
-    const titleLab = this.makeLabel(btn.node, title, 0, 30, 188, 34, 26, TEXT_TITLE);
-    titleLab.enableOutline = true;
-    titleLab.outlineColor = TEXT_OUTLINE;
-    titleLab.outlineWidth = 2;
-    const subLab = this.makeLabel(btn.node, subtitle, 0, -24, 178, 54, 17, TEXT_SUBTITLE);
-    subLab.enableWrapText = true;
-    subLab.overflow = Label.Overflow.RESIZE_HEIGHT;
-    subLab.lineHeight = 22;
-    return btn;
-  }
-
-  private openPvpFactionSelect(matchMode: PvpMatchMode) {
-    this.closeModal(true);
-    const { panel } = this.openModal(matchMode === 'matchmaking' ? '选择阵营 · 自动匹配' : '选择阵营 · 创建房间', 980, 620);
-    if (this.modalRoot) this.modalRoot.name = 'PvpFactionSelect';
-
-    let selected: PvpFactionId = 'usa';
-    const detailRoot = new Node('PvpFactionDetail');
-    detailRoot.layer = this.node.layer;
-    detailRoot.addComponent(UITransform).setContentSize(450, 390);
-    detailRoot.setPosition(210, 8, 0);
-    panel.addChild(detailRoot);
-
-    const factionBtns: ButtonRefs[] = [];
-    const refresh = () => {
-      for (let i = 0; i < factionBtns.length; i++) {
-        const f = PVP_FACTIONS[i];
-        const active = f.id === selected;
-        const btn = factionBtns[i];
-        btn.redraw(!f.available ? BTN_LEVEL_LOCKED : active ? MODE_BTN_ACTIVE : BTN_LEVEL_UNLOCKED, { border: active });
-        if (btn.label) {
-          btn.label.string = f.available ? f.name : `${f.name}\n未来加入`;
-          btn.label.color = f.available ? (active ? TEXT_TITLE : TEXT_PRIMARY) : TEXT_DISABLED;
-        }
-      }
-      this.renderPvpFactionDetail(detailRoot, pvpFactionOf(selected));
-    };
-
-    for (let i = 0; i < PVP_FACTIONS.length; i++) {
-      const f = PVP_FACTIONS[i];
-      const btn = this.makeRectButton(
-        panel, -295, 150 - i * 88, 260, 64,
-        f.available ? BTN_LEVEL_UNLOCKED : BTN_LEVEL_LOCKED,
-        () => {
-          if (!f.available) return;
-          selected = f.id;
-          refresh();
-        },
-      );
-      btn.label = this.makeLabel(btn.node, f.name, 0, 0, 230, 44, 23, f.available ? TEXT_PRIMARY : TEXT_DISABLED);
-      btn.label.enableWrapText = true;
-      btn.label.lineHeight = 24;
-      factionBtns.push(btn);
-    }
-
-    const backBtn = this.makeRectButton(panel, -360, -238, 150, 44, ICON_BTN_BG, () => this.openPvpHome());
-    this.makeLabel(backBtn.node, '返回', 0, 0, 120, 28, 20, TEXT_PRIMARY);
-    const nextBtn = this.makeRectButton(panel, 322, -238, 190, 48, BTN_CONTINUE, () => {
-      if (matchMode === 'matchmaking') this.openPvpMatchmakingWait(selected);
-      else this.openPvpRoomLobby(selected);
-    });
-    this.makeLabel(nextBtn.node, matchMode === 'matchmaking' ? '开始匹配' : '创建房间', 0, 0, 160, 30, 21, TEXT_PRIMARY);
-
-    refresh();
-  }
-
-  private renderPvpFactionDetail(root: Node, faction: PvpFactionConfig) {
-    root.removeAllChildren();
-    const g = root.getComponent(Graphics) ?? root.addComponent(Graphics);
-    g.clear();
-    drawFieldPanel(g, 450, 390, new Color(28, 35, 30, 240), MODAL_PANEL_BORDER, TEXT_TITLE);
-    const title = this.makeLabel(root, faction.name, 0, 150, 390, 42, 34, TEXT_TITLE);
-    title.enableOutline = true;
-    title.outlineColor = TEXT_OUTLINE;
-    title.outlineWidth = 2;
-
-    this.makeLabel(root, `主角坦克：${faction.protagonistName}`, 0, 88, 380, 30, 22, TEXT_PRIMARY);
-    this.makeLabel(root, `AI 支援：${faction.supportSummary}`, 0, 44, 380, 28, 20, TEXT_SUBTITLE);
-    this.makeLabel(root, `风格：${faction.styleTags.join(' / ')}`, 0, 2, 380, 28, 19, TEXT_SUBTITLE);
-
-    const note = faction.available
-      ? '玩家仅控制主角坦克，其他单位按硬核 AI 自动行动。'
-      : '该阵营在后续版本开放。';
-    const noteLab = this.makeLabel(root, note, 0, -92, 360, 70, 18, faction.available ? TEXT_DIVIDER : TEXT_DISABLED);
-    noteLab.enableWrapText = true;
-    noteLab.overflow = Label.Overflow.RESIZE_HEIGHT;
-    noteLab.lineHeight = 24;
-  }
-
-  private openPvpMatchmakingWait(localFactionId: PvpFactionId) {
-    this.closeModal(true);
-    const { panel } = this.openModal('自动匹配', 700, 440);
-    if (this.modalRoot) this.modalRoot.name = 'PvpMatchmakingWait';
-
-    this.makeLabel(panel, `阵营：${pvpFactionOf(localFactionId).name}`, 0, 96, 460, 32, 24, TEXT_TITLE);
-    const status = this.makeLabel(panel, '正在连接 PVP 服务器...', 0, 28, 520, 34, 22, TEXT_SUBTITLE);
-    const cancelBtn = this.makeRectButton(panel, 0, -134, 170, 46, MODAL_CLOSE_BG, () => {
-      PvpService.cancelMatchmaking();
-      this.clearPvpListener();
-      this.openPvpHome();
-    });
-    this.makeLabel(cancelBtn.node, '取消匹配', 0, 0, 140, 28, 20, TEXT_PRIMARY);
-
-    this.listenPvp(status);
-    void PvpService.joinMatchmaking(localFactionId);
-  }
-
-  private openPvpMatchFound(localFactionId: PvpFactionId) {
-    this.closeModal(true);
-    const opponentFactionId = pvpOpponentFactionFor(localFactionId);
-    const { panel } = this.openModal('匹配成功', 760, 500);
-    if (this.modalRoot) this.modalRoot.name = 'PvpMatchFound';
-
-    const local = pvpFactionOf(localFactionId);
-    const opponent = pvpFactionOf(opponentFactionId);
-    this.makeLabel(panel, `你：${local.name}`, -190, 96, 300, 36, 26, TEXT_TITLE);
-    this.makeLabel(panel, `对手：${opponent.name}`, 190, 96, 300, 36, 26, TEXT_PRIMARY);
-    this.makeLabel(panel, `你是：${pvpParityLabel('odd')}`, -190, 42, 300, 28, 20, TEXT_SUBTITLE);
-    this.makeLabel(panel, `对手是：${pvpParityLabel('even')}`, 190, 42, 300, 28, 20, TEXT_SUBTITLE);
-    this.makeLabel(panel, '即将进入开局骰判定', 0, -54, 520, 30, 22, TEXT_DIVIDER);
-
-    const nextBtn = this.makeRectButton(panel, 0, -170, 200, 48, BTN_CONTINUE,
-      () => this.openPvpOpeningRoll('matchmaking', localFactionId, opponentFactionId, undefined));
-    this.makeLabel(nextBtn.node, '继续', 0, 0, 160, 30, 22, TEXT_PRIMARY);
-  }
-
-  private openPvpRoomLobby(localFactionId: PvpFactionId) {
-    this.closeModal(true);
-    const { panel } = this.openModal('房间大厅', 860, 560);
-    if (this.modalRoot) this.modalRoot.name = 'PvpRoomLobby';
-
-    const title = this.makeLabel(panel, '正在创建房间...', 0, 176, 560, 34, 26, TEXT_TITLE);
-    const ownerSlot = this.drawPvpRoomSlot(panel, -210, 34, '玩家 1 / 房主 / 单数玩家', '你', pvpFactionOf(localFactionId), true);
-    const guestSlot = this.drawPvpRoomSlot(panel, 210, 34, '玩家 2 / 双数玩家', '等待对手', pvpFactionOf('usa'), false);
-    const status = this.makeLabel(panel, '正在连接 PVP 服务器...', 0, -128, 680, 26, 20, TEXT_SUBTITLE);
-
-    const backBtn = this.makeRectButton(panel, -190, -206, 150, 44, ICON_BTN_BG, () => {
-      PvpService.leaveRoom();
-      this.clearPvpListener();
-      this.openPvpFactionSelect('room');
-    });
-    this.makeLabel(backBtn.node, '返回', 0, 0, 120, 28, 20, TEXT_PRIMARY);
-    let canStartRoom = false;
-    const startBtn = this.makeRectButton(panel, 190, -206, 170, 46, BTN_CONTINUE_DISABLE, () => {
-      if (!startBtn.node.active || !canStartRoom) return;
-      const roomCode = title.string.replace('房间号：', '').trim();
-      if (!roomCode || roomCode === '正在创建房间...') return;
-      PvpService.startRoom(roomCode);
-      status.string = '正在开始游戏...';
-    });
-    this.makeLabel(startBtn.node, '开始游戏', 0, 0, 140, 28, 20, TEXT_PRIMARY);
-    startBtn.node.active = false;
-
-    this.listenPvp(status);
-    const unlisten = PvpService.addListener((event: PvpServerEvent) => {
-      if (event.type === 'roomCreated') {
-        title.string = `房间号：${event.roomCode}`;
-      } else if (event.type === 'roomUpdate') {
-        title.string = `房间号：${event.roomCode}`;
-        this.updatePvpRoomSlot(ownerSlot, event.owner);
-        this.updatePvpRoomSlot(guestSlot, event.guest, '等待对手');
-        canStartRoom = event.canStart;
-        startBtn.node.active = event.you === 'owner' && !!event.guest;
-        startBtn.redraw(event.canStart ? BTN_CONTINUE : BTN_CONTINUE_DISABLE, { border: event.canStart });
-        status.string = event.canStart ? '对手已准备，可以开始游戏' : event.guest ? '等待对手准备' : '等待对手加入';
-      }
-    });
-    const oldClear = this.pvpUnlisten;
-    this.pvpUnlisten = () => {
-      oldClear?.();
-      unlisten();
-    };
-    void PvpService.createRoom(localFactionId);
-  }
-
-  private drawPvpRoomSlot(parent: Node, x: number, y: number, header: string, playerName: string, faction: PvpFactionConfig, ready: boolean): {
-    nameLabel: Label;
-    factionLabel: Label;
-    readyLabel: Label;
-  } {
-    const slot = new Node('PvpRoomSlot');
-    slot.layer = this.node.layer;
-    slot.addComponent(UITransform).setContentSize(330, 190);
-    slot.setPosition(x, y, 0);
-    const g = slot.addComponent(Graphics);
-    drawFieldPanel(g, 330, 190, new Color(33, 40, 34, 242), MODAL_PANEL_BORDER, MENU_DIVIDER);
-    parent.addChild(slot);
-    this.makeLabel(slot, header, 0, 62, 280, 26, 18, TEXT_SUBTITLE);
-    const nameLabel = this.makeLabel(slot, playerName, 0, 18, 280, 34, 28, TEXT_TITLE);
-    const factionLabel = this.makeLabel(slot, `阵营：${faction.name}`, 0, -28, 280, 28, 20, TEXT_PRIMARY);
-    const readyLabel = this.makeLabel(slot, ready ? '已准备' : '未准备', 0, -66, 220, 26, 18, ready ? new Color(120, 230, 120, 255) : TEXT_DISABLED);
-    return { nameLabel, factionLabel, readyLabel };
-  }
-
-  private updatePvpRoomSlot(
-    slot: { nameLabel: Label; factionLabel: Label; readyLabel: Label },
-    player: PvpServerPlayer | null,
-    emptyName = '等待对手',
-  ) {
-    if (!player) {
-      slot.nameLabel.string = emptyName;
-      slot.factionLabel.string = '阵营：-';
-      slot.readyLabel.string = '未准备';
-      slot.readyLabel.color = TEXT_DISABLED;
-      return;
-    }
-    slot.nameLabel.string = player.name || player.clientId;
-    slot.factionLabel.string = `阵营：${pvpFactionOf(player.factionId).name}`;
-    slot.readyLabel.string = player.ready ? '已准备' : '未准备';
-    slot.readyLabel.color = player.ready ? new Color(120, 230, 120, 255) : TEXT_DISABLED;
-  }
-
-  private openPvpJoinRoom() {
-    this.closeModal(true);
-    const { panel } = this.openModal('加入房间', 760, 520);
-    if (this.modalRoot) this.modalRoot.name = 'PvpJoinRoom';
-    let selected: PvpFactionId = 'usa';
-    this.makeLabel(panel, '房间号', -220, 120, 120, 28, 21, TEXT_SUBTITLE);
-    const codeInput = this.makeInputField(panel, 40, 120, 260, 42, '输入 6 位房间号', false);
-    codeInput.maxLength = 12;
-    this.makeLabel(panel, '阵营', -220, 52, 120, 28, 21, TEXT_SUBTITLE);
-    const factionBtns: ButtonRefs[] = [];
-    const refresh = () => {
-      for (let i = 0; i < factionBtns.length; i++) {
-        const f = PVP_FACTIONS.filter(x => x.available)[i];
-        if (!f) continue;
-        const active = f.id === selected;
-        factionBtns[i].redraw(active ? MODE_BTN_ACTIVE : BTN_LEVEL_UNLOCKED, { border: active });
-        if (factionBtns[i].label) factionBtns[i].label.color = active ? TEXT_TITLE : TEXT_PRIMARY;
-      }
-    };
-    const available = PVP_FACTIONS.filter(f => f.available);
-    for (let i = 0; i < available.length; i++) {
-      const f = available[i];
-      const btn = this.makeRectButton(panel, -60 + i * 125, 52, 110, 42, BTN_LEVEL_UNLOCKED, () => {
-        selected = f.id;
-        refresh();
-      });
-      btn.label = this.makeLabel(btn.node, f.name, 0, 0, 96, 26, 18, TEXT_PRIMARY);
-      factionBtns.push(btn);
-    }
-    const status = this.makeLabel(panel, '', 0, -30, 560, 30, 20, TEXT_SUBTITLE);
-    const joinBtn = this.makeRectButton(panel, 112, -150, 170, 46, BTN_CONTINUE, () => {
-      const roomCode = codeInput.string.trim();
-      if (!roomCode) {
-        status.string = '请输入房间号';
-        return;
-      }
-      status.string = '正在加入房间...';
-      this.listenPvp(status);
-      const unlisten = PvpService.addListener((event: PvpServerEvent) => {
-        if (event.type !== 'roomUpdate' || event.you !== 'guest') return;
-        unlisten();
-        this.openPvpGuestRoomLobby(event.roomCode, selected, event.owner, event.guest);
-      });
-      void PvpService.joinRoom(roomCode, selected);
-    });
-    this.makeLabel(joinBtn.node, '加入房间', 0, 0, 150, 28, 20, TEXT_PRIMARY);
-    const backBtn = this.makeRectButton(panel, -112, -150, 150, 46, ICON_BTN_BG, () => this.openPvpHome());
-    this.makeLabel(backBtn.node, '返回', 0, 0, 120, 28, 20, TEXT_PRIMARY);
-    refresh();
-  }
-
-  private openPvpGuestRoomLobby(
-    roomCode: string,
-    localFactionId: PvpFactionId,
-    initialOwner: PvpServerPlayer | null,
-    initialGuest: PvpServerPlayer | null,
-  ) {
-    this.closeModal(true);
-    const { panel } = this.openModal('房间大厅', 860, 560);
-    if (this.modalRoot) this.modalRoot.name = 'PvpGuestRoomLobby';
-    this.makeLabel(panel, `房间号：${roomCode}`, 0, 176, 500, 34, 26, TEXT_TITLE);
-    const ownerSlot = this.drawPvpRoomSlot(panel, -210, 34, '玩家 1 / 房主 / 单数玩家', '房主', pvpFactionOf('usa'), true);
-    const guestSlot = this.drawPvpRoomSlot(panel, 210, 34, '玩家 2 / 双数玩家', '你', pvpFactionOf(localFactionId), false);
-    const status = this.makeLabel(panel, '等待准备', 0, -128, 680, 26, 20, TEXT_SUBTITLE);
-    this.updatePvpRoomSlot(ownerSlot, initialOwner, '房主');
-    this.updatePvpRoomSlot(guestSlot, initialGuest, '你');
-
-    let ready = !!initialGuest?.ready;
-    const backBtn = this.makeRectButton(panel, -190, -206, 150, 44, ICON_BTN_BG, () => {
-      PvpService.leaveRoom();
-      this.clearPvpListener();
-      this.openPvpHome();
-    });
-    this.makeLabel(backBtn.node, '返回', 0, 0, 120, 28, 20, TEXT_PRIMARY);
-
-    const readyBtn = this.makeRectButton(panel, 190, -206, 170, 46, BTN_CONTINUE, () => {
-      ready = !ready;
-      PvpService.setRoomReady(roomCode, ready);
-      status.string = ready ? '已准备，等待房主开始游戏' : '未准备';
-    });
-    const readyLabel = this.makeLabel(readyBtn.node, ready ? '取消准备' : '准备', 0, 0, 140, 28, 20, TEXT_PRIMARY);
-
-    const unlisten = PvpService.addListener((event: PvpServerEvent) => {
-      if (event.type !== 'roomUpdate' || event.roomCode !== roomCode) return;
-      this.updatePvpRoomSlot(ownerSlot, event.owner, '房主');
-      this.updatePvpRoomSlot(guestSlot, event.guest, '你');
-      ready = !!event.guest?.ready;
-      readyLabel.string = ready ? '取消准备' : '准备';
-      status.string = ready ? '已准备，等待房主开始游戏' : '请点击准备';
-    });
-    const oldClear = this.pvpUnlisten;
-    this.pvpUnlisten = () => {
-      oldClear?.();
-      unlisten();
-    };
-  }
-
-  private openPvpOpeningRoll(
-    matchMode: PvpMatchMode,
-    localFactionId: PvpFactionId,
-    opponentFactionId: PvpFactionId,
-    roomCode?: string,
-  ) {
-    this.closeModal(true);
-    const die = 1 + Math.floor(Math.random() * 6);
-    const firstParity = die % 2 === 1 ? 'odd' : 'even';
-    const firstPlayerName = firstParity === 'odd' ? '你' : '对手';
-    const { panel } = this.openModal('开局判定', 780, 540);
-    if (this.modalRoot) this.modalRoot.name = 'PvpOpeningRoll';
-
-    this.makeLabel(panel, `单数玩家：你 / ${pvpFactionOf(localFactionId).name}`, -180, 112, 330, 30, 21, TEXT_PRIMARY);
-    this.makeLabel(panel, `双数玩家：对手 / ${pvpFactionOf(opponentFactionId).name}`, 180, 112, 330, 30, 21, TEXT_PRIMARY);
-    const dieLab = this.makeLabel(panel, String(die), 0, 8, 120, 110, 86, TEXT_TITLE);
-    dieLab.enableOutline = true;
-    dieLab.outlineColor = TEXT_OUTLINE;
-    dieLab.outlineWidth = 3;
-    this.makeLabel(panel, `结果：${die}，${pvpParityLabel(firstParity)}先手`, 0, -78, 520, 34, 25, TEXT_DIVIDER);
-    this.makeLabel(panel, `${firstPlayerName}先行动`, 0, -118, 360, 30, 22, TEXT_SUBTITLE);
-
-    const enterBtn = this.makeRectButton(panel, 0, -206, 190, 48, BTN_CONTINUE, () => {
-      GameSession.startPvpBattle({
-        active: true,
-        matchMode,
-        roomCode,
-        localPlayer: { name: '你', factionId: localFactionId, parity: 'odd', isLocal: true },
-        opponentPlayer: { name: '对手', factionId: opponentFactionId, parity: 'even', isLocal: false },
-        openingDie: die,
-        firstParity,
-        firstPlayerName,
-        missionPath: PVP_DEFAULT_MISSION_PATH,
-      });
-      this.gameMode = 'hardcore';
-      MenuProgress.setGameMode('hardcore');
-      this.loadBattleScene();
-    });
-    this.makeLabel(enterBtn.node, '进入战场', 0, 0, 150, 30, 22, TEXT_PRIMARY);
-  }
-
-  private openPvpOpeningRollFromSession(session: PvpSessionConfig) {
-    this.closeModal(true);
-    const { panel } = this.openModal('开局判定', 780, 540);
-    if (this.modalRoot) this.modalRoot.name = 'PvpOpeningRoll';
-
-    const localFaction = pvpFactionOf(session.localPlayer.factionId).name;
-    const opponentFaction = pvpFactionOf(session.opponentPlayer.factionId).name;
-    this.makeLabel(panel, `${pvpParityLabel(session.localPlayer.parity)}：${session.localPlayer.name} / ${localFaction}`,
-      -180, 112, 330, 30, 21, TEXT_PRIMARY);
-    this.makeLabel(panel, `${pvpParityLabel(session.opponentPlayer.parity)}：${session.opponentPlayer.name} / ${opponentFaction}`,
-      180, 112, 330, 30, 21, TEXT_PRIMARY);
-    const dieLab = this.makeLabel(panel, String(session.openingDie), 0, 8, 120, 110, 86, TEXT_TITLE);
-    dieLab.enableOutline = true;
-    dieLab.outlineColor = TEXT_OUTLINE;
-    dieLab.outlineWidth = 3;
-    this.makeLabel(panel, `结果：${session.openingDie}，${pvpParityLabel(session.firstParity)}先手`,
-      0, -78, 520, 34, 25, TEXT_DIVIDER);
-    this.makeLabel(panel, `${session.firstPlayerName}先行动`, 0, -118, 360, 30, 22, TEXT_SUBTITLE);
-
-    const enterBtn = this.makeRectButton(panel, 0, -206, 190, 48, BTN_CONTINUE, () => {
-      GameSession.startPvpBattle(session);
-      this.gameMode = 'hardcore';
-      MenuProgress.setGameMode('hardcore');
-      this.loadBattleScene();
-    });
-    this.makeLabel(enterBtn.node, '进入战场', 0, 0, 150, 30, 22, TEXT_PRIMARY);
+    this.pvpFlow?.clearListener();
   }
 
   private refreshContinueButton() {
@@ -1069,37 +636,79 @@ export class MainMenuScene extends Component {
 
   private onClickContinue() {
     if (this.battleLoading) return;
-    const save = readSaveSafe();
+    let slot: string;
+    let raw: string | null;
+    try {
+      slot = getActiveSaveKey();
+      raw = readActiveSaveRaw();
+    } catch (error) {
+      this.showLegacyRestartError(error);
+      return;
+    }
+    if (!raw) return;
+    const save = readSaveSafe(raw);
     if (!save) return;
-    const savedMode: GameMode = normalizeSelectedGameMode(save.gameMode);
-    this.gameMode = savedMode;
-    MenuProgress.setGameMode(savedMode);
-    // A continued battle must load the same protagonist kind before applying
-    // its snapshot; otherwise SaveLoad correctly rejects the kind mismatch.
-    GameSession.setSelectedPlayerTankKind(save.playerTank?.kind ?? save.sherman.kind);
-    if (save.missionSource?.type === 'custom') {
-      const pkg = CustomMissionStore.load(save.missionSource.packageId);
-      if (pkg) {
-        GameSession.setMissionMenuTab(save.missionSource.packageId.startsWith('generated_random_')
-          || save.missionSource.packageId.startsWith('generated_multi_region') ? 'random' : 'custom');
-        GameSession.resumeCustomMission(save.missionSource.packageId);
-        GameSession.setGameMode(savedMode);
-        this.loadBattleScene();
+    const packageId = save.missionSource?.type === 'custom' ? save.missionSource.packageId : null;
+    const pkg = packageId ? CustomMissionStore.load(packageId) : null;
+    const level = packageId ? null : LEVELS.find(item => item.missionId === save.missionId);
+    if (packageId ? pkg?.mission.id !== save.missionId
+      : !level || (!BUILD_FEATURES.testChapter && level.missionPath === 'missions/mission_test')) {
+      this.showSaveUnavailable();
+      return;
+    }
+
+    const launch = (resume: boolean) => {
+      GameSession.setSelectedPlayerTankKind(save.playerTank?.kind ?? save.sherman.kind);
+      if (packageId) {
+        const random = packageId.startsWith('generated_random_') || packageId.startsWith('generated_multi_region');
+        GameSession.setMissionMenuTab(random ? 'random' : 'custom');
+        if (resume) GameSession.resumeCustomMission(packageId);
+        else GameSession.selectCustomMission(packageId);
+      } else if (level) {
+        GameSession.setMissionMenuTab(level.chapterId === 'pacific' ? 'pacific' : 'europe');
+        if (resume) GameSession.resumeMission(level.id, level.missionPath);
+        else GameSession.selectMission(level.id, level.missionPath);
+      }
+      this.loadBattleScene();
+    };
+
+    if (!requiresHardcoreRestart(save.gameMode)) {
+      launch(true);
+      return;
+    }
+    try {
+      backupLegacyMissionSave(slot, raw, pkg);
+    } catch (error) {
+      this.showLegacyRestartError(error);
+      return;
+    }
+    this.closeModal();
+    const { panel } = this.openModal(t('menu.operations.legacyRestartTitle'), 640, 300);
+    this.makeLabel(panel, t('menu.operations.legacyRestartHint'), 0, 8, 550, 110, 20, TEXT_SUBTITLE);
+    const cancel = this.makeRectButton(panel, -133, -89, 230, 48, BTN_CONTINUE, () => this.closeModal());
+    this.makeLabel(cancel.node, t('menu.operations.legacyRestartCancel'), 0, 0, 210, 38, 21, TEXT_PRIMARY);
+    const confirm = this.makeRectButton(panel, 133, -89, 230, 48, BTN_LEVEL_COMPLETED, () => {
+      if (this.battleLoading) return;
+      try {
+        if (getActiveSaveKey() !== slot || readActiveSaveRaw() !== raw
+          || (packageId && JSON.stringify(CustomMissionStore.load(packageId)) !== JSON.stringify(pkg))) {
+          throw new Error('The active save or mission package changed');
+        }
+      } catch (error) {
+        this.showLegacyRestartError(error);
         return;
       }
-      this.showSaveUnavailable();
-      return;
-    }
-    const lvl = LEVELS.find(l => l.missionId === save.missionId);
-    if (!lvl) {
-      this.showSaveUnavailable();
-      return;
-    } else {
-      GameSession.setMissionMenuTab(lvl.chapterId === 'pacific' ? 'pacific' : 'europe');
-      GameSession.resumeMission(lvl.id, lvl.missionPath);
-    }
-    GameSession.setGameMode(savedMode);
-    this.loadBattleScene();
+      this.closeModal();
+      launch(false);
+    });
+    this.makeLabel(confirm.node, t('menu.operations.legacyRestartConfirm'), 0, 0, 210, 38, 21, TEXT_PRIMARY);
+  }
+
+  private showLegacyRestartError(error: unknown) {
+    console.warn('[Save] Legacy restart unavailable:', error);
+    this.closeModal();
+    const { panel } = this.openModal(t('menu.operations.legacyRestartTitle'), 580, 240);
+    this.makeLabel(panel, t('menu.operations.legacyRestartFailed'), 0, -5, 510, 108, 20, TEXT_SUBTITLE);
   }
 
   private buildChapterTabs() {
@@ -1321,7 +930,7 @@ export class MainMenuScene extends Component {
     }
   }
 
-  private onClickLevel(meta: LevelMeta) {
+  private onClickLevel(meta: LevelMeta, challenge?: import('../core/StandardCampaign').RoadChallenge) {
     if (this.battleLoading) return;
     if (!meta.alwaysUnlocked && meta.entryKind !== 'random' && !MenuProgress.isUnlocked(meta.id, meta.chapterId)) {
       console.log('[Menu] 关卡未解锁:', meta.id);
@@ -1341,7 +950,6 @@ export class MainMenuScene extends Component {
         return;
       }
       GameSession.selectCustomMission(meta.customPackageId);
-      GameSession.setGameMode(this.gameMode);
       this.loadBattleScene();
       return;
     }
@@ -1362,7 +970,6 @@ export class MainMenuScene extends Component {
           pkg,
         );
         GameSession.selectCustomMission(packageId);
-        GameSession.setGameMode(this.gameMode);
         this.loadBattleScene();
       } catch (error) {
         console.error('[Menu] random mission generation failed:', meta.randomTheater, error);
@@ -1374,12 +981,11 @@ export class MainMenuScene extends Component {
         console.warn('[Menu] campaign entry missing campaignId:', meta.id);
         return;
       }
-      if (!GameSession.selectCampaign(meta.id, meta.campaignId)) return;
+      if (!GameSession.selectCampaign(meta.id, meta.campaignId, challenge)) return;
       this.loadBattleScene();
       return;
     }
     GameSession.selectMission(meta.id, meta.missionPath);
-    GameSession.setGameMode(this.gameMode);
     this.loadBattleScene();
   }
 
@@ -1477,9 +1083,135 @@ export class MainMenuScene extends Component {
   // 版本号（右下角）
   // ================================================================
   private buildVersion() {
-    const label = this.makeLabel(this.node, t('menu.version', { b: '2026' }),
+    const label = this.makeLabel(this.node, t('menu.version', { v: GAME_VERSION, b: GAME_BUILD }),
       500, -340, 260, 20, 14, TEXT_DISABLED);
     label.horizontalAlign = HorizontalTextAlignment.RIGHT;
+  }
+
+  private openPlaytestRecords() {
+    if (!BUILD_FEATURES.localPlaytest) return;
+    this.closeModal();
+    const { panel } = this.openModal(t('playtest.title'), 1100, 600);
+    const query = this.makeInputField(panel, -302, 204, 422, 42, t('playtest.filterHint'), false);
+    const experiment = this.makeInputField(panel, 240, 204, 248, 42, t('playtest.experiment'), false, playtestExperiment());
+    const result = new Node('PlaytestResults');
+    result.layer = panel.layer;
+    panel.addChild(result);
+    let records: PlaytestRecord[] = [];
+    let library: PlaytestRecord[] = [];
+    let loading = typeof indexedDB !== 'undefined';
+    let selected = 0;
+    let page = 0;
+    let storageError = false;
+    const pageSize = 7;
+    const leftAligned = (parent: Node, value: string, x: number, y: number, w: number, h: number, size: number, color: Color) => {
+      const label = this.makeLabel(parent, value, x, y, w, h, size, color);
+      label.horizontalAlign = HorizontalTextAlignment.LEFT;
+      label.overflow = Label.Overflow.SHRINK;
+      return label;
+    };
+    const control = (parent: Node, title: string, x: number, y: number, width: number, onClick: () => void) => {
+      const btn = this.makeRectButton(parent, x, y, width, 38, BTN_CONTINUE, onClick);
+      this.makeLabel(btn.node, title, 0, 0, width - 12, 32, 17, TEXT_PRIMARY);
+    };
+    const download = (data: PlaytestRecord | PlaytestRecord[], name: string, status: Label) => {
+      const json = JSON.stringify(data, null, 2);
+      try {
+        if (typeof document === 'undefined') throw new Error('Download unavailable');
+        const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'sherman-playtest-' + name + '.json';
+        document.body.appendChild(link);
+        try { link.click(); } finally {
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+        status.string = t('playtest.exported');
+      } catch {
+        console.log('[Playtest] Export JSON:', json);
+        if (status.isValid) status.string = t('playtest.exportConsole');
+      }
+    };
+    const notice = this.makeLabel(panel, '', 0, -270, 1030, 28, 15, TEXT_SUBTITLE);
+    const render = () => {
+      for (const child of [...result.children]) child.destroy();
+      notice.string = loading ? t('playtest.loading') : storageError || playtestStorageWarning
+        ? t('playtest.incomplete') : t('playtest.localHint');
+      const active = records[selected];
+      if (!active) {
+        this.makeLabel(result, t(storageError ? 'playtest.storageUnavailable' : 'playtest.empty'), 0, 20, 850, 48, 20, TEXT_SUBTITLE);
+        return;
+      }
+      const offset = Math.floor(selected / 5) * 5;
+      records.slice(offset, offset + 5).forEach((record, rowIndex) => {
+        const index = offset + rowIndex;
+        const y = 138 - rowIndex * 70;
+        const row = this.makeRectButton(result, -354, y, 328, 60,
+          index === selected ? BTN_LEVEL_COMPLETED : BTN_CONTINUE, () => {
+            selected = index;
+            page = 0;
+            render();
+          });
+        const stage = record.initial.campaign?.segment;
+        const prefix = (stage ? 'S' + stage + ' ' : '') + (record.attempt ? '#' + record.attempt + ' ' : '');
+        leftAligned(row.node, prefix + record.initial.mission.name, 0, 12, 296, 25, 18, TEXT_PRIMARY);
+        leftAligned(row.node, new Date(record.startedAt).toLocaleString() + ' · ' + (record.experiment ?? '—')
+          + (record.omittedEvents ? ' · !' : ''), 0, -13, 296, 22, 14, TEXT_SUBTITLE);
+      });
+      if (offset > 0) control(result, '‹', -477, -224, 62, () => { selected = offset - 5; page = 0; render(); });
+      if (offset + 5 < records.length) control(result, '›', -237, -224, 62, () => { selected = offset + 5; page = 0; render(); });
+      this.makeLabel(result, (selected + 1) + ' / ' + records.length, -356, -224, 156, 30, 16, TEXT_SUBTITLE);
+      const { initial } = active;
+      leftAligned(result, t('playtest.summary', {
+        version: active.version, build: active.build, map: initial.mapSeed ?? '—',
+        rng: initial.rng, start: initial.reason, end: active.end?.reason ?? '—',
+      }), 174, 141, 684, 43, 16, TEXT_TITLE);
+      const seconds = (ms: number) => (ms / 1000).toFixed(1);
+      leftAligned(result, t('playtest.timing', {
+        player: seconds(active.timeMs.player), presentation: seconds(active.timeMs.presentation),
+        ai: seconds(active.timeMs.ai), paused: seconds(active.timeMs.paused),
+      }), 174, 96, 684, 30, 15, TEXT_SUBTITLE);
+      const pages = Math.max(1, Math.ceil(active.events.length / pageSize));
+      for (const [index, event] of active.events.slice(page * pageSize, (page + 1) * pageSize).entries()) {
+        const details = event.pools ? event.details.reason + '  ' + event.pools.map(p =>
+          p.type + ' ' + p.spent + '/' + (p.left + p.spent) + (p.retained ? ' +keep' : '')).join('  ')
+          : Object.entries(event.details).map(([key, value]) => `${key}=${value ?? '—'}`).join('  ');
+        leftAligned(result, `#${event.sequence}  ${seconds(event.elapsedMs)}s  T${event.turn}/${event.step}  ${event.kind}  ${details}`,
+          174, 60 - index * 35, 684, 33, 15, TEXT_PRIMARY);
+      }
+      if (active.events.length === 0) {
+        leftAligned(result, t('playtest.noEvents'), 174, 55, 684, 35, 16, TEXT_SUBTITLE);
+      }
+      let footer = `${page + 1} / ${pages}`;
+      if (active.omittedEvents) footer += ` · ${t('playtest.omitted', { n: active.omittedEvents })}`;
+      leftAligned(result, footer, -18, -224, 170, 30, 15, TEXT_SUBTITLE);
+      if (page > 0) control(result, '‹', -139, -224, 52, () => { page--; render(); });
+      if (page + 1 < pages) control(result, '›', 105, -224, 52, () => { page++; render(); });
+      control(result, t('playtest.export'), 227, -224, 152, () => download(active, active.id, notice));
+      if (!loading) control(result, t('playtest.batch', { n: records.length }), 417, -224, 190,
+        () => download(records, 'batch-' + Date.now(), notice));
+    };
+    const search = () => {
+      records = filterPlaytests(library, query.string);
+      selected = 0;
+      page = 0;
+      render();
+    };
+    control(panel, t('playtest.search'), -22, 204, 110, search);
+    control(panel, t('playtest.apply'), 446, 204, 140, () => {
+      const name = playtestExperiment(experiment.string);
+      experiment.string = name;
+      notice.string = t('playtest.applied', { name });
+    });
+    try { library = readPlaytestRecords(); } catch { storageError = true; }
+    search();
+    if (loading) readPlaytestLibrary().then(rows => {
+      library = rows;
+    }).catch(() => { storageError = true; }).then(() => {
+      loading = false;
+      if (result.isValid) search();
+    });
   }
 
   private openTankVisualDebugger() {
@@ -2673,166 +2405,37 @@ export class MainMenuScene extends Component {
   }
 
   private openLoginGate() {
-    this.closeModal(true);
-    const panelW = 860;
-    const panelH = 510;
-    const { panel, contentY } = this.openModal(authText('auth.title'), panelW, panelH);
-    if (this.modalRoot) this.modalRoot.name = 'AuthGate';
-
-    const intro = this.makeLabel(panel, authText('auth.subtitle'), 0, contentY - 4, panelW - 120, 30, 18, AUTH_HINT);
-    intro.horizontalAlign = HorizontalTextAlignment.CENTER;
-
-    const cardY = -10;
-    this.buildLoginCard(panel, -218, cardY);
-    this.buildOfflineCard(panel, 218, cardY);
-
-    this.authStatusLabel = this.makeLabel(panel, '', 0, -panelH / 2 + 34, panelW - 120, 26, 17, TEXT_DISABLED);
-  }
-
-  private buildLoginCard(panel: Node, x: number, y: number) {
-    const cardW = 360;
-    const cardH = 310;
-    const card = new Node('LoginCard');
-    card.layer = this.node.layer;
-    card.addComponent(UITransform).setContentSize(cardW, cardH);
-    card.setPosition(x, y, 0);
-    const g = card.addComponent(Graphics);
-    drawFieldPanel(g, cardW, cardH, AUTH_CARD_ACTIVE, MODAL_PANEL_BORDER, TEXT_TITLE);
-    panel.addChild(card);
-
-    const title = this.makeLabel(card, authText('auth.login.title'), 0, 112, cardW - 40, 34, 25, TEXT_TITLE);
-    title.enableOutline = true;
-    title.outlineColor = TEXT_OUTLINE;
-    title.outlineWidth = 2;
-    this.makeLabel(card, authText('auth.login.desc'), 0, 76, cardW - 52, 42, 16, AUTH_HINT);
-
-    const userLab = this.makeLabel(card, authText('auth.username'), -118, 28, 92, 24, 16, TEXT_SUBTITLE);
-    userLab.horizontalAlign = HorizontalTextAlignment.LEFT;
-    const username = this.makeInputField(card, 54, 28, 220, 38, authText('auth.username.placeholder'), false);
-    const passLab = this.makeLabel(card, authText('auth.password'), -118, -32, 92, 24, 16, TEXT_SUBTITLE);
-    passLab.horizontalAlign = HorizontalTextAlignment.LEFT;
-    const password = this.makeInputField(card, 54, -32, 220, 38, authText('auth.password.placeholder'), true);
-
-    const loginBtn = this.makeRectButton(card, 0, -104, 250, 46, AUTH_PRIMARY, async () => {
-      const name = username.string.trim();
-      if (!name) {
-        this.setAuthStatus(authText('auth.error.username'), false);
-        return;
-      }
-      this.setAuthStatus(authText('auth.login.busy'), true);
-      const result = await loginServer(name, password.string);
-      if (!result.ok && result.code === 'ACCOUNT_NOT_FOUND') {
-        this.openRegisterGate(name);
-        return;
-      }
-      if (!result.ok) {
-        this.setAuthStatus(authText(serverAuthMessageKey(result.code), { msg: result.message ?? '' }), false);
-        return;
-      }
-      const displayName = result.username || name;
-      setAuthSession({ mode: 'online', username: displayName });
-      applyServerProfile(result.profile);
-      this.setAuthStatus(authText('auth.login.ok', { name: displayName }), true);
-      this.refreshAuthBadge();
-      this.refreshContinueButton();
-      this.refreshLevelButtons();
-      this.scheduleOnce(() => this.closeModal(), 0.35);
+    openMainMenuLoginGate({
+      layer: this.node.layer,
+      palette: {
+        textTitle: TEXT_TITLE,
+        textPrimary: TEXT_PRIMARY,
+        textSubtitle: TEXT_SUBTITLE,
+        textDisabled: TEXT_DISABLED,
+        textOutline: TEXT_OUTLINE,
+        modalPanelBorder: MODAL_PANEL_BORDER,
+        authCardBg: AUTH_CARD_BG,
+        authCardActive: AUTH_CARD_ACTIVE,
+        authPrimary: AUTH_PRIMARY,
+        authOffline: AUTH_OFFLINE,
+        authHint: AUTH_HINT,
+      },
+      openModal: (title, width, height) => this.openModal(title, width, height),
+      closeModal: immediate => this.closeModal(immediate),
+      setModalName: name => { if (this.modalRoot) this.modalRoot.name = name; },
+      setAuthStatusLabel: label => { this.authStatusLabel = label; },
+      setAuthStatus: (text, good) => this.setAuthStatus(text, good),
+      makeRectButton: (parent, x, y, w, h, color, onClick) =>
+        this.makeRectButton(parent, x, y, w, h, color, onClick),
+      makeLabel: (parent, text, x, y, w, h, fontSize, color) =>
+        this.makeLabel(parent, text, x, y, w, h, fontSize, color),
+      makeInputField: (parent, x, y, w, h, placeholder, isPassword, initialValue) =>
+        this.makeInputField(parent, x, y, w, h, placeholder, isPassword, initialValue),
+      refreshAuthBadge: () => this.refreshAuthBadge(),
+      refreshContinueButton: () => this.refreshContinueButton(),
+      refreshLevelButtons: () => this.refreshLevelButtons(),
+      scheduleOnce: (cb, delay) => this.scheduleOnce(cb, delay),
     });
-    this.makeLabel(loginBtn.node, authText('auth.login.button'), 0, 0, 250, 46, 19, TEXT_PRIMARY);
-  }
-
-  private openRegisterGate(prefillName: string) {
-    this.closeModal(true);
-    const panelW = 620;
-    const panelH = 460;
-    const { panel, contentY } = this.openModal(authText('auth.register.title'), panelW, panelH);
-    if (this.modalRoot) this.modalRoot.name = 'AuthGate';
-
-    const intro = this.makeLabel(panel, authText('auth.register.subtitle'), 0, contentY - 4, panelW - 100, 44, 18, AUTH_HINT);
-    intro.overflow = Label.Overflow.RESIZE_HEIGHT;
-    intro.enableWrapText = true;
-    intro.lineHeight = 24;
-
-    const formY = 64;
-    const labelX = -210;
-    const inputX = 58;
-    const nameLab = this.makeLabel(panel, authText('auth.username'), labelX, formY, 90, 24, 17, TEXT_SUBTITLE);
-    nameLab.horizontalAlign = HorizontalTextAlignment.LEFT;
-    const username = this.makeInputField(panel, inputX, formY, 290, 40, authText('auth.username.placeholder'), false, prefillName);
-
-    const passLab = this.makeLabel(panel, authText('auth.password'), labelX, formY - 62, 90, 24, 17, TEXT_SUBTITLE);
-    passLab.horizontalAlign = HorizontalTextAlignment.LEFT;
-    const password = this.makeInputField(panel, inputX, formY - 62, 290, 40, authText('auth.password.placeholder'), true);
-
-    const confirmLab = this.makeLabel(panel, authText('auth.register.confirm'), labelX, formY - 124, 90, 24, 17, TEXT_SUBTITLE);
-    confirmLab.horizontalAlign = HorizontalTextAlignment.LEFT;
-    const confirm = this.makeInputField(panel, inputX, formY - 124, 290, 40, authText('auth.register.confirmPlaceholder'), true);
-
-    const registerBtn = this.makeRectButton(panel, -76, -156, 220, 46, AUTH_PRIMARY, async () => {
-      const name = username.string.trim();
-      if (!name) {
-        this.setAuthStatus(authText('auth.error.username'), false);
-        return;
-      }
-      if (!password.string) {
-        this.setAuthStatus(authText('auth.error.passwordEmpty'), false);
-        return;
-      }
-      if (password.string !== confirm.string) {
-        this.setAuthStatus(authText('auth.error.passwordConfirm'), false);
-        return;
-      }
-      this.setAuthStatus(authText('auth.register.busy'), true);
-      const result = await registerServer(name, password.string, buildCurrentServerProfile());
-      if (!result.ok) {
-        this.setAuthStatus(authText(serverAuthMessageKey(result.code), { msg: result.message ?? '' }), false);
-        return;
-      }
-      const displayName = result.username || name;
-      setAuthSession({ mode: 'online', username: displayName });
-      applyServerProfile(result.profile);
-      this.setAuthStatus(authText('auth.register.ok', { name: displayName }), true);
-      this.refreshAuthBadge();
-      this.refreshContinueButton();
-      this.refreshLevelButtons();
-      this.scheduleOnce(() => this.closeModal(), 0.35);
-    });
-    this.makeLabel(registerBtn.node, authText('auth.register.button'), 0, 0, 220, 46, 19, TEXT_PRIMARY);
-
-    const backBtn = this.makeRectButton(panel, 170, -156, 160, 46, AUTH_OFFLINE, () => this.openLoginGate());
-    this.makeLabel(backBtn.node, authText('auth.register.back'), 0, 0, 160, 46, 18, TEXT_PRIMARY);
-
-    this.authStatusLabel = this.makeLabel(panel, authText('auth.register.prefill', { name: prefillName }), 0, -panelH / 2 + 34, panelW - 100, 26, 17, TEXT_DISABLED);
-  }
-
-  private buildOfflineCard(panel: Node, x: number, y: number) {
-    const cardW = 360;
-    const cardH = 310;
-    const card = new Node('OfflineCard');
-    card.layer = this.node.layer;
-    card.addComponent(UITransform).setContentSize(cardW, cardH);
-    card.setPosition(x, y, 0);
-    const g = card.addComponent(Graphics);
-    drawFieldPanel(g, cardW, cardH, AUTH_CARD_BG, MODAL_PANEL_BORDER, TEXT_TITLE);
-    panel.addChild(card);
-
-    const title = this.makeLabel(card, authText('auth.offline.title'), 0, 112, cardW - 40, 34, 25, TEXT_TITLE);
-    title.enableOutline = true;
-    title.outlineColor = TEXT_OUTLINE;
-    title.outlineWidth = 2;
-    const desc = this.makeLabel(card, authText('auth.offline.desc'), 0, 42, cardW - 56, 118, 17, AUTH_HINT);
-    desc.overflow = Label.Overflow.RESIZE_HEIGHT;
-    desc.enableWrapText = true;
-    desc.lineHeight = 24;
-
-    const offlineBtn = this.makeRectButton(card, 0, -104, 250, 46, AUTH_OFFLINE, () => {
-      setAuthSession({ mode: 'offline', username: '' });
-      this.setAuthStatus(authText('auth.offline.ok'), true);
-      this.refreshAuthBadge();
-      this.refreshContinueButton();
-      this.scheduleOnce(() => this.closeModal(), 0.25);
-    });
-    this.makeLabel(offlineBtn.node, authText('auth.offline.button'), 0, 0, 250, 46, 19, TEXT_PRIMARY);
   }
 
   private makeInputField(parent: Node, x: number, y: number, w: number, h: number, placeholder: string, password: boolean, initial = ''): EditBox {
@@ -2934,7 +2537,7 @@ export class MainMenuScene extends Component {
 
     const bgmRowY = contentY - 28;
     this.makeLabel(panel, t('menu.settings.bgmVolume'), labelLeftX, bgmRowY, 100, 28, 20, TEXT_PRIMARY);
-    const bgmTrack = this.buildVolumeSlider(panel, 40, bgmRowY, 220, state.bgmVolume, (vol) => {
+    createVolumeSlider(panel, 40, bgmRowY, 220, state.bgmVolume, TEXT_OUTLINE, (vol) => {
       MenuProgress.setBgmVolume(vol);
       onMenuVolumesChanged();
       if (this.settingsRefs?.bgmLabel) this.settingsRefs.bgmLabel.string = `${vol}%`;
@@ -2944,7 +2547,7 @@ export class MainMenuScene extends Component {
 
     const sfxRowY = contentY - 92;
     this.makeLabel(panel, t('menu.settings.sfxVolume'), labelLeftX, sfxRowY, 100, 28, 20, TEXT_PRIMARY);
-    const sfxTrack = this.buildVolumeSlider(panel, 40, sfxRowY, 220, state.sfxVolume, (vol) => {
+    createVolumeSlider(panel, 40, sfxRowY, 220, state.sfxVolume, TEXT_OUTLINE, (vol) => {
       MenuProgress.setSfxVolume(vol);
       onMenuVolumesChanged();
       if (this.settingsRefs?.sfxLabel) this.settingsRefs.sfxLabel.string = `${vol}%`;
@@ -2965,85 +2568,12 @@ export class MainMenuScene extends Component {
     this.makeLabel(enBtn.node, t('menu.settings.langEn'), 0, 0, 100, 40, 18, TEXT_PRIMARY);
 
     this.settingsRefs = {
-      bgmFill: bgmTrack.fill,
-      bgmThumb: bgmTrack.thumb,
       bgmLabel,
-      sfxFill: sfxTrack.fill,
-      sfxThumb: sfxTrack.thumb,
       sfxLabel,
       langZhBtn: zhBtn,
       langEnBtn: enBtn,
     };
     this.refreshLangButtons(curLang);
-  }
-
-  private buildVolumeSlider(
-    panel: Node, centerX: number, centerY: number, width: number, initial: number,
-    onChange: (vol: number) => void,
-  ): { fill: Graphics; thumb: Node } {
-    const trackH = 8;
-    const root = new Node('VolumeSlider');
-    root.layer = this.node.layer;
-    const ut = root.addComponent(UITransform);
-    ut.setContentSize(width, 36); // 比 track 高一点，扩展点击热区
-    root.setPosition(centerX, centerY, 0);
-    panel.addChild(root);
-
-    // 背景轨道
-    const trackNode = new Node('Track');
-    trackNode.layer = this.node.layer;
-    trackNode.addComponent(UITransform).setContentSize(width, trackH);
-    const trackG = trackNode.addComponent(Graphics);
-    trackG.fillColor = SLIDER_TRACK;
-    trackG.rect(-width / 2, -trackH / 2, width, trackH);
-    trackG.fill();
-    root.addChild(trackNode);
-
-    // 填充条（随音量变化）
-    const fillNode = new Node('Fill');
-    fillNode.layer = this.node.layer;
-    fillNode.addComponent(UITransform).setContentSize(width, trackH);
-    const fillG = fillNode.addComponent(Graphics);
-    root.addChild(fillNode);
-
-    // 圆形拖把
-    const thumb = new Node('Thumb');
-    thumb.layer = this.node.layer;
-    thumb.addComponent(UITransform).setContentSize(20, 20);
-    const thumbG = thumb.addComponent(Graphics);
-    thumbG.fillColor = SLIDER_THUMB;
-    thumbG.strokeColor = TEXT_OUTLINE;
-    thumbG.lineWidth = 2;
-    thumbG.circle(0, 0, 9);
-    thumbG.fill();
-    thumbG.stroke();
-    root.addChild(thumb);
-
-    // 绘制初始值
-    const refreshBar = (vol: number) => {
-      const pct = Math.max(0, Math.min(100, vol)) / 100;
-      fillG.clear();
-      fillG.fillColor = SLIDER_FILL;
-      fillG.rect(-width / 2, -trackH / 2, width * pct, trackH);
-      fillG.fill();
-      thumb.setPosition(-width / 2 + width * pct, 0, 0);
-    };
-    refreshBar(initial);
-
-    // 点击 / 拖动设置音量
-    const setVolFromTouch = (ev: EventTouch) => {
-      const uiPos = ev.getUILocation();
-      const local = ut.convertToNodeSpaceAR(new Vec3(uiPos.x, uiPos.y, 0));
-      const pct = Math.max(0, Math.min(1, (local.x + width / 2) / width));
-      const vol = Math.round(pct * 100);
-      onChange(vol);
-      refreshBar(vol);
-      ev.propagationStopped = true;
-    };
-    root.on(Node.EventType.TOUCH_START, setVolFromTouch, this);
-    root.on(Node.EventType.TOUCH_MOVE, setVolFromTouch, this);
-
-    return { fill: fillG, thumb };
   }
 
   private switchLang(lang: LangCode) {
@@ -3075,8 +2605,6 @@ export class MainMenuScene extends Component {
     this.continueBtn = null;
     this.continueTitleLabel = null;
     this.continueSubLabel = null;
-    this.classicModeBtn = null;
-    this.hardcoreModeBtn = null;
     this.playerTankSelectBtn = null;
     this.playerTankSelectLabel = null;
     this.authNameLabel = null;
@@ -3094,73 +2622,7 @@ export class MainMenuScene extends Component {
     const panelW = 820;
     const panelH = 540;
     const { panel } = this.openModal(t('menu.help.title'), panelW, panelH);
-
-    const topReserve = 80;
-    const bottomReserve = 24;
-    const padX = 32;
-    const viewportW = panelW - padX * 2;
-    const viewportH = panelH - topReserve - bottomReserve;
-    const innerTextW = viewportW - 16;
-    const bodyY = (panelH / 2 - topReserve) - viewportH / 2;
-
-    const scrollN = new Node('HelpScroll');
-    scrollN.layer = this.node.layer;
-    scrollN.addComponent(UITransform).setContentSize(viewportW, viewportH);
-    scrollN.setPosition(0, bodyY, 0);
-    panel.addChild(scrollN);
-
-    const sv = scrollN.addComponent(ScrollView);
-    sv.vertical = true;
-    sv.horizontal = false;
-    sv.inertia = true;
-    sv.brake = 0.55;
-    sv.bounceDuration = 0.2;
-    sv.verticalScrollBar = null;
-    sv.horizontalScrollBar = null;
-
-    const viewN = new Node('view');
-    viewN.layer = this.node.layer;
-    viewN.addComponent(Mask);
-    const vut = viewN.addComponent(UITransform);
-    vut.setContentSize(viewportW, viewportH);
-    scrollN.addChild(viewN);
-
-    const contentN = new Node('content');
-    contentN.layer = this.node.layer;
-    const cut = contentN.addComponent(UITransform);
-    cut.setAnchorPoint(0.5, 1);
-    cut.setContentSize(innerTextW, viewportH);
-    const contentTopInset = 8;
-    contentN.setPosition(0, viewportH * 0.5 - contentTopInset, 0);
-    viewN.addChild(contentN);
-
-    const bodyLabNode = new Node('HelpBody');
-    bodyLabNode.layer = this.node.layer;
-    const but = bodyLabNode.addComponent(UITransform);
-    but.setAnchorPoint(0.5, 1);
-    but.setContentSize(innerTextW, 40);
-    const body = bodyLabNode.addComponent(Label);
-    body.string = t('menu.help.body');
-    body.fontSize = 18;
-    body.lineHeight = 28;
-    body.color = TEXT_PRIMARY;
-    body.overflow = Label.Overflow.RESIZE_HEIGHT;
-    body.enableWrapText = true;
-    body.horizontalAlign = HorizontalTextAlignment.LEFT;
-    body.verticalAlign = VerticalTextAlignment.TOP;
-    contentN.addChild(bodyLabNode);
-
-    sv.content = contentN;
-
-    const syncHelpScrollContentSize = () => {
-      if (!bodyLabNode.isValid || !contentN.isValid) return;
-      const ut = bodyLabNode.getComponent(UITransform);
-      if (!ut) return;
-      const h = Math.ceil(ut.contentSize.height + 12);
-      cut.setContentSize(innerTextW, Math.max(h, viewportH));
-      sv.scrollToTop(0);
-    };
-    this.scheduleOnce(syncHelpScrollContentSize, 0);
+    buildMainMenuHelpContent(panel, this.node.layer, panelW, panelH, TEXT_PRIMARY, (cb, delay) => this.scheduleOnce(cb, delay));
   }
 
   // ================================================================
@@ -3400,6 +2862,21 @@ export class MainMenuScene extends Component {
     let draftName = existingPackage?.mission.name || (getLang() === 'en' ? 'Custom Mission' : '自定义关卡');
     let draftDescription = existingPackage?.mission.description || draftName;
     let draftObjective: MissionObjective = cloneJson(existingPackage?.mission.objective ?? { type: 'destroy_all_enemies' });
+    let areaSlot = -1;
+    let areaPicker = false;
+    const lastDeadlines = new WeakMap<object, number>();
+    let areaGuideOpen = false;
+    let challengeOpen = false;
+    let seedText = String(draftBaseMission.fixedSeed ?? '');
+    let packageText = '';
+    let seedInput: EditBox | null = null;
+    let packageInput: EditBox | null = null;
+    const resetChallengeFields = () => {
+      seedInput = packageInput = null;
+      seedText = String(draftBaseMission.fixedSeed ?? '');
+      packageText = '';
+      challengeOpen = false;
+    };
     let draftSherman: UnitPlacement = cloneJson(existingPackage?.mission.playerTank ?? existingPackage?.mission.sherman ?? defaultSherman());
     let draftAllies: UnitPlacement[] = cloneJson(existingPackage?.mission.allies ?? []);
     let draftEnemies: UnitPlacement[] = cloneJson(existingPackage?.mission.enemies ?? [defaultEnemy()]);
@@ -3493,6 +2970,8 @@ export class MainMenuScene extends Component {
       }
     };
     const captureMissionFields = () => {
+      if (seedInput) seedText = seedInput.string.trim();
+      if (packageInput) packageText = packageInput.string;
       if (titleInput) draftName = titleInput.string.trim() || draftName;
       if (descInput) draftDescription = descInput.string.trim() || draftDescription;
     };
@@ -3547,8 +3026,9 @@ export class MainMenuScene extends Component {
     // Objective authoring follows battle-side placement, not nationality: an
     // American or Soviet vehicle may legally be authored in the enemy list.
     const objectiveTargetKinds = allUnitKinds;
-    const objectiveTypes: MissionObjective['type'][] = ['destroy_all_enemies', 'destroy_kind', 'destroy_kind_evac', 'exit_from_edge'];
+    const objectiveTypes: MissionObjective['type'][] = ['destroy_all_enemies', 'destroy_kind', 'destroy_kind_evac', 'exit_from_edge', 'area'];
     const objectiveTypeLabels: Record<MissionObjective['type'], string> = {
+      area: '组合任务 · 主次目标',
       destroy_train: '击毁整列列车', destroy_train_carriage: '击毁指定车厢',
       destroy_all_enemies: '击毁所有单位',
       destroy_kind: '歼灭指定单位',
@@ -3606,6 +3086,9 @@ export class MainMenuScene extends Component {
     };
     const refreshDraftForNewMission = () => {
       draftBaseMission = {};
+      resetChallengeFields();
+      areaGuideOpen = false;
+      areaSlot = -1;
       draftName = getLang() === 'en' ? 'Custom Mission' : '自定义关卡';
       draftDescription = draftName;
       draftObjective = { type: 'destroy_all_enemies' };
@@ -3902,6 +3385,7 @@ export class MainMenuScene extends Component {
     refreshPropertyPanel = () => {
       {
         captureMissionFields();
+        seedInput = packageInput = null;
         propRoot.removeAllChildren();
         toolButtons.length = 0;
         titleInput = null;
@@ -3937,6 +3421,9 @@ export class MainMenuScene extends Component {
         ];
         for (const tab of tabs) {
           addPlainBtn(tab.text, tab.x, 228, 74, 30, editorTab === tab.key, () => {
+            areaGuideOpen = false;
+            areaPicker = false;
+            challengeOpen = false;
             editorTab = tab.key;
             if (editorTab !== 'terrain') {
               selectedTool = null;
@@ -4001,6 +3488,263 @@ export class MainMenuScene extends Component {
         }
 
         if (editorTab === 'mission') {
+          if (challengeOpen) {
+            const line = (str: string, y: number) => this.makeLabel(propRoot, str, 0, y, 308, 24, 14, TEXT_SUBTITLE);
+            line('固定种子 · 留空使用普通开局', 183);
+            seedInput = this.makeInputField(propRoot, 0, 145, 276, 34, '1 – 4294967295', false, seedText);
+            seedInput.maxLength = 24;
+            seedInput.node.name = 'ChallengeSeed';
+            addPlainBtn(draftSherman.turretDamaged ? '炮塔受损' : '炮塔完好', -75, 94, 136, 34, !!draftSherman.turretDamaged, () => {
+              if (draftSherman.turretDamaged) delete draftSherman.turretDamaged;
+              else draftSherman.turretDamaged = true;
+            });
+            addPlainBtn('着火等级 ' + (draftSherman.fireLevel ?? 0), 75, 94, 136, 34, !!draftSherman.fireLevel, () => {
+              const n = ((draftSherman.fireLevel ?? 0) + 1) % 4;
+              if (n) draftSherman.fireLevel = n;
+              else delete draftSherman.fireLevel;
+            });
+            line('损伤作用于玩家坦克，0 表示未起火', 56);
+            addPlainBtn('校验当前关卡', -75, 12, 136, 34, false, () => checkDraft(false));
+            addPlainBtn('另存并试玩', 75, 12, 136, 34, true, () => checkDraft(true));
+            line('关卡包 JSON · 导入将替换未保存草稿', -45);
+            packageInput = this.makeInputField(propRoot, 0, -85, 278, 34, '在这里粘贴导出的 JSON', false, '');
+            packageInput.maxLength = -1;
+            packageInput.node.name = 'ChallengePackage';
+            packageInput.string = packageText;
+            addPlainBtn('导入为新草稿', 0, -135, 278, 34, false, () => {
+              if (existingMissionSaving) return;
+              try {
+                const pkg = readChallengePackage(packageText, eventEffects);
+                editingExistingMission = editingPackageId = null;
+                applyMissionToDraft(pkg.mission, pkg.turnEndEvents, '导入关卡', name => '已导入新草稿 · ' + name);
+              } catch (error) { statusLabel.string = String(error); }
+            });
+            addPlainBtn('返回关卡设置', 0, -210, 212, 34, false, () => { challengeOpen = false; });
+            return;
+          }
+          const plan = draftObjective.area;
+          if (areaGuideOpen) {
+            const line = (text: string, y: number, heading = false) => {
+              const label = this.makeLabel(propRoot, text, 0, y, 310, 26, heading ? 16 : 14, heading ? TEXT_TITLE : TEXT_PRIMARY);
+              label.overflow = Label.Overflow.SHRINK;
+            };
+            line('主次目标与中途邀请', 188, true);
+            line('当前目标 · ' + objectiveTypeLabels[draftObjective.type], 154);
+            line('1　点「选类型」设置主目标', 109, true);
+            line('点地图后设置区域，或绑定指定单位。', 80);
+            line('点「＋主」可设全部、任选或依次完成。', 55);
+            line('2　添加可选目标', 14, true);
+            line('点「＋可选」添加目标，最多两项。', -14);
+            line('默认不限回合，点击期限栏可设置或取消。', -39);
+            line('3　设置中途邀请', -80, true);
+            line('在可选目标页点「开局生效」右侧的 ＋。', -109);
+            line('最早第 2 回合邀请，每关最多一项。', -134);
+            const copy = !plan && !!(editingPackageId || editingExistingMission);
+            line(plan ? '原有配置会保留。' : copy ? '副本沿用当前地图，保存时另建关卡。' : '将替换当前草稿的目标，保留地图和单位。', -169);
+            addPlainBtn('返回', -100, -213, 96, 32, false, () => { areaGuideOpen = false; });
+            addPlainBtn(plan ? '编辑主次目标' : copy ? '创建组合任务副本' : '设置为组合任务', 55, -213, 186, 32, true, () => {
+              if (!plan) {
+                if (existingMissionSaving) { statusLabel.string = '请等待当前关卡保存完成'; return; }
+                if (draftBaseMission.multiRegion) { statusLabel.string = '组合任务仅支持单区地图'; return; }
+                const tile = draftTiles[selectedRow]?.[selectedCol];
+                if (!tile || tile.disp) { statusLabel.string = '请先在左侧点选有效的地图格'; return; }
+                if (copy) {
+                  // Detach both save paths. Saving this draft must never replace the source mission.
+                  editingPackageId = null;
+                  editingExistingMission = null;
+                  delete draftBaseMission.id;
+                  delete draftBaseMission.eventTableId;
+                  draftName = draftName.slice(0, 33) + ' · 组合副本';
+                  draftDescription = '';
+                  refreshCurrentLabel();
+                }
+                draftObjective = { type: 'area', area: { main: newAreaGoal(selectedOffset()), optional: [], settlement: 'choice' } };
+                statusLabel.string = copy ? '已创建未保存的副本，原关卡未改动' : '已切换为组合任务，请设置主目标';
+              }
+              areaGuideOpen = false;
+              areaSlot = Math.max(0, areaSlot);
+            });
+            return;
+          }
+          addPlainBtn('挑战设置', 104, 190, 102, 28, !!seedText || !!draftSherman.turretDamaged || !!draftSherman.fireLevel,
+            () => { challengeOpen = true; });
+          addPlainBtn('主次目标与中途邀请 · 配置说明', -55, 190, 202, 28, false, () => {
+            areaPicker = false;
+            areaGuideOpen = true;
+          });
+          if (draftObjective.type === 'area' && plan && areaSlot >= 0) {
+            const goals = areaGoals(plan);
+            areaSlot = Math.min(areaSlot, goals.length - 1);
+            const goal = goals[areaSlot];
+            const n = mainCount(plan);
+            const bonus = plan.optional[areaSlot - n];
+            const add = addPlainBtn;
+            const preview = (g: typeof goal) => areaGoalText(g, false, { streak: 0, offer: 'accepted' }, 'editor');
+            const trains = (draftBaseMission.trains ?? []).filter(t => t.sideId === 'enemy');
+            const selectedUnit = (units: UnitPlacement[]) => units.findIndex(u => u.at?.col === selectedCol && u.at.row === selectedRow);
+            if (areaPicker) {
+              this.makeLabel(propRoot, '选择条件类型', 0, 151, 298, 26, 17, TEXT_TITLE);
+              const kinds = (Object.keys(areaKindNames) as (typeof goal.kind)[]).filter(k => bonus || k !== 'finish_by');
+              kinds.forEach((kind, i) => {
+                const title = kind === 'destroy_unit' ? '消灭指定单位' : areaKindNames[kind][0];
+                add(title, i % 2 ? 78 : -78, 111 - Math.floor(i / 2) * 42, 146, 34, kind === goal.kind, () => {
+                  if (goal.kind !== kind) {
+                    const next = { ...newAreaGoal(selectedOffset()), kind, deadline: goal.deadline };
+                    next.rounds = Math.min(2, next.deadline ?? 99);
+                    const side = areaUnitSide(next);
+                    if (side) {
+                      const units = side === 'ally' ? draftAllies : draftEnemies;
+                      next.unitIndex = units.length ? Math.max(0, selectedUnit(units)) : -1;
+                    }
+                    if (kind === 'destroy_kind') next.unitKind = draftEnemies[Math.max(0, selectedUnit(draftEnemies))]?.kind ?? 'infantry';
+                    if (kind === 'loss_limit') next.count = 0;
+                    if (kind === 'evac') next.exitDir = 0;
+                    if (kind === 'destroy_train' || kind === 'destroy_train_carriage') {
+                      next.trainId = trains[0]?.id;
+                      if (kind === 'destroy_train_carriage') next.carriageId = trains[0]?.carriages[0]?.id;
+                    }
+                    if (bonus) plan.optional[areaSlot - n] = { ...next, stars: bonus.stars, offerTurn: bonus.offerTurn };
+                    else if (areaSlot === 0) plan.main = next;
+                    else plan.second = next;
+                  }
+                  areaPicker = false;
+                });
+              });
+              this.makeLabel(propRoot, '列车目标需要地图已配置敌方列车', 0, -177, 300, 24, 13, TEXT_SUBTITLE);
+              add('取消', 0, -219, 190, 32, false, () => { areaPicker = false; });
+              return;
+            }
+            add(plan.second ? '主 1' : '主目标', -115, 154, 72, 28, areaSlot === 0, () => { areaSlot = 0; });
+            add(plan.second ? '主 2' : '＋主', -38, 154, 72, 28, !!plan.second && areaSlot === 1, () => {
+              if (!plan.second) { plan.second = newAreaGoal(selectedOffset()); plan.mode = 'all'; }
+              areaSlot = 1;
+            });
+            for (let i = 0; i < 2 && i <= plan.optional.length; i++) {
+              add(plan.optional[i] ? '可选 ' + (i + 1) : '＋可选', 39 + i * 77, 154, 72, 28, areaSlot === n + i, () => {
+                if (!plan.optional[i]) plan.optional.push({ ...newAreaGoal(selectedOffset()), stars: 1 });
+                areaSlot = n + i;
+              });
+            }
+            add('选类型 · ' + areaKindNames[goal.kind][0] + ' ▾', 0, 116, 298, 30, true, () => { areaPicker = true; });
+            const stepper = (y: number, text: string, adjust: (delta: number) => void) => {
+              add('−', -125, y, 48, 27, false, () => adjust(-1), 18);
+              this.makeLabel(propRoot, text, 0, y, 196, 27, 14, TEXT_TITLE);
+              add('＋', 125, y, 48, 27, false, () => adjust(1), 17);
+            };
+            const hint = (text: string, y: number) => {
+              const label = this.makeLabel(propRoot, text, 0, y, 298, 24, 13, TEXT_SUBTITLE);
+              label.overflow = Label.Overflow.SHRINK;
+            };
+            const duration = (y: number) => stepper(y, (goal.kind === 'hold' ? '连续控制 ' : '持续 ') + goal.rounds + ' 回合', d => {
+              goal.rounds = Math.min(goal.deadline ?? 99, Math.max(1, goal.rounds + d));
+            });
+            if (areaUsesCell(goal)) {
+              add((goal.kind === 'evac' ? '设为出口格 (' : '设在选中格 (') + selectedCol + ',' + selectedRow + ')', -63, 80, 172, 28, false, () => { goal.at = selectedOffset(); });
+              if (goal.kind === 'evac') add('出口 ' + ['东','东南','西南','西','西北','东北'][goal.exitDir ?? 0], 91, 80, 116, 28, true,
+                () => { goal.exitDir = ((goal.exitDir ?? 0) + 1) % 6 as Direction; });
+              else add('半径 ' + goal.radius, 91, 80, 116, 28, !!goal.radius, () => { goal.radius = (goal.radius + 1) % 4; });
+            } else if (goal.kind === 'destroy_kind') {
+              const kinds = Array.from(new Set([...draftEnemies.map(u => u.kind), ...objectiveTargetKinds]));
+              add('目标类型 · ' + unitKindLabels[goal.unitKind!] + ' ⇄', 0, 80, 298, 28, true, () => {
+                goal.unitKind = cycleIn(kinds, goal.unitKind, 'infantry');
+              });
+            } else if (goal.kind === 'destroy_train' || goal.kind === 'destroy_train_carriage') {
+              add('列车 · ' + (goal.trainId ?? '未配置敌方列车') + ' ⇄', 0, 80, 298, 28, true, () => {
+                const train = cycleIn(trains, trains.find(t => t.id === goal.trainId), trains[0]);
+                goal.trainId = train?.id;
+                if (goal.kind === 'destroy_train_carriage') goal.carriageId = train?.carriages[0]?.id;
+              });
+            } else if (areaUsesDuration(goal) && goal.kind !== 'survive') duration(80);
+            else hint(areaConditionHint(goal, false), 80);
+            if (goal.deadline == null) {
+              add('不限回合 · 点击设置期限', 0, 44, 298, 28, false, () => {
+                goal.deadline = Math.max(lastDeadlines.get(goal) ?? 6, goal.kind === 'hold' ? goal.rounds : 1);
+              });
+            } else {
+              add('−', -125, 44, 48, 27, false, () => {
+                goal.deadline = Math.max(1, goal.deadline! - 1);
+                if (goal.kind === 'hold') goal.rounds = Math.min(goal.rounds, goal.deadline);
+              }, 18);
+              add('第 ' + goal.deadline + ' 回合末 · 取消限制', 0, 44, 190, 28, true, () => {
+                lastDeadlines.set(goal, goal.deadline!);
+                delete goal.deadline;
+              });
+              add('＋', 125, 44, 48, 27, false, () => { goal.deadline = Math.min(99, goal.deadline! + 1); }, 18);
+            }
+            const side = areaUnitSide(goal);
+            if (side) {
+              const units = side === 'ally' ? draftAllies : draftEnemies;
+              const current = units[goal.unitIndex!];
+              const name = current ? '#' + (goal.unitIndex! + 1) + ' ' + unitKindLabels[current.kind] : '未指定';
+              add(name + ' ⇄', -66, 10, 166, 28, !!current, () => {
+                if (units.length) goal.unitIndex = ((goal.unitIndex ?? -1) + 1) % units.length;
+                else statusLabel.string = '请先在「单位」页添加对应阵营的单位';
+              });
+              add('绑定选中格', 88, 10, 122, 28, false, () => {
+                const index = selectedUnit(units);
+                if (index >= 0) goal.unitIndex = index;
+                else statusLabel.string = '选中格没有对应阵营的固定单位，可点左侧按钮切换编号';
+              });
+            } else if (goal.kind === 'hold' || (goal.kind === 'survive' && areaUsesDuration(goal))) duration(10);
+            else if (goal.kind === 'destroy_kind' || goal.kind === 'loss_limit') {
+              stepper(10, goal.kind === 'loss_limit' ? '最多损失 ' + goal.count : goal.count ? '累计 ' + goal.count : '同类全部', d => {
+                goal.count = Math.min(99, Math.max(0, (goal.count ?? 0) + d));
+                if (!goal.count && goal.kind === 'destroy_kind') delete goal.count;
+              });
+            } else if (goal.kind === 'destroy_train_carriage') {
+              const ids = trains.find(t => t.id === goal.trainId)?.carriages.map(c => c.id) ?? [];
+              add('车厢 · ' + (goal.carriageId ?? '未配置') + ' ⇄', 0, 10, 298, 28, true,
+                () => { goal.carriageId = cycleIn(ids, goal.carriageId, ids[0]); });
+            } else if (areaUsesCell(goal) || goal.kind === 'destroy_train') hint(areaConditionHint(goal, false), 10);
+            if (['reach', 'capture', 'hold'].includes(goal.kind)) {
+              add(goal.allowAllies ? '友军可贡献' : '仅主角', -78, -26, 144, 28, goal.allowAllies, () => { goal.allowAllies = !goal.allowAllies; });
+            }
+            if (bonus) add('奖励 ' + bonus.stars + ' ★', 78, -26, 144, 28, true, () => { bonus.stars = bonus.stars % 3 + 1; });
+            else if (plan.second) add(areaModeText(plan, false) + ' ⇄', 78, -26, 144, 28, true, () => {
+              plan.mode = cycleIn<'all'|'any'|'then'>(['all','any','then'], plan.mode ?? 'all', 'all');
+            });
+            add(plan.settlement === 'choice' ? '主目标达成后可继续或撤离' : '主目标达成立即结算', 0, -64, 300, 28,
+              plan.settlement === 'choice', () => { plan.settlement = plan.settlement === 'choice' ? 'immediate' : 'choice'; });
+            add(plan.protectAlly == null ? '阵亡即败 · 关' : '阵亡即败 · 友军 #' + (plan.protectAlly + 1), -78, -101, 144, 28,
+              plan.protectAlly != null, () => {
+                const next = (plan.protectAlly ?? -1) + 1;
+                if (next < draftAllies.length) plan.protectAlly = next;
+                else delete plan.protectAlly;
+              }, 12);
+            if (bonus) add('删除此可选目标', 78, -101, 144, 28, false, () => { plan.optional.splice(areaSlot - n, 1); areaSlot = 0; }, 12);
+            else if (areaSlot === 1) add('移除主条件 2', 78, -101, 144, 28, false, () => {
+              delete plan.second; delete plan.mode; areaSlot = 0;
+            }, 12);
+            if (!bonus) hint(plan.second ? '主条件 · ' + areaModeText(plan, false) : '点击「＋主」添加第二个主条件', -134);
+            if (bonus) {
+              const latest = lastOfferTurn(plan, bonus);
+              const other = plan.optional.some(g => g !== bonus && g.offerTurn != null);
+              const timing = bonus.offerTurn == null ? '开局生效' : '第 ' + bonus.offerTurn + ' 回合邀请';
+              const change = (delta: number) => {
+                if (bonus.offerTurn != null && delta < 0 && bonus.offerTurn <= 2) delete bonus.offerTurn;
+                else if (!other && latest >= 2) {
+                  const next = Math.min(latest, (bonus.offerTurn ?? 1) + delta);
+                  if (next >= 2) bonus.offerTurn = next;
+                } else delete bonus.offerTurn;
+              };
+              if (other || latest < 2) {
+                const hint = bonus.offerTurn != null ? '邀请超出期限 · 点此改为开局生效'
+                  : other ? '另一目标已设为邀请' : '可用回合不足 · 仅开局生效';
+                add(hint, 0, -134, 300, 25, false, () => change(-1), 13);
+              } else stepper(-134, timing, change);
+            }
+            goals.forEach((g, i) => {
+              const item = plan.optional[i - n];
+              const schedule = item?.offerTurn;
+              const title = schedule ? (schedule > lastOfferTurn(plan, g) ? '请调整邀请回合' : '第' + schedule + '回合邀请')
+                : item ? '可选 ' + (i - n + 1) : '主 ' + (i + 1);
+              const lab = this.makeLabel(propRoot, title + ' · ' + preview(g)
+                + (item ? ' +' + item.stars + '★' : ''), 0, -155 - 17 * i, 300, 17, 13, item ? TEXT_SUBTITLE : TEXT_TITLE);
+              lab.overflow = Label.Overflow.SHRINK;
+            });
+            add('返回关卡设置', 0, -231, 196, 30, false, () => { areaSlot = -1; });
+            return;
+          }
           this.makeLabel(propRoot, t('levelEditor.mission.name'), -102, 150, 82, 22, 14, TEXT_TITLE);
           titleInput = this.makeInputField(
             propRoot, 44, 150, 196, 30, t('levelEditor.mission.namePlaceholder'), false, draftName,
@@ -4024,7 +3768,12 @@ export class MainMenuScene extends Component {
           descInput.maxLength = 80;
           addPlainBtn(objectiveTypeLabels[draftObjective.type], 0, 76, 220, 28, true, () => {
             draftObjective = { type: cycleIn(objectiveTypes, draftObjective.type, 'destroy_all_enemies') };
+            if (draftObjective.type === 'area') {
+              draftObjective.area = { main: newAreaGoal(selectedOffset()), optional: [], settlement: 'choice' };
+              areaSlot = 0;
+            }
           }, 13);
+          if (plan) addPlainBtn('编辑主次目标与评价奖励', 0, -32, 236, 32, true, () => { areaSlot = 0; });
           addPlainBtn(`天气：${weatherLabel(draftWeather)}`, -62, 42, 112, 26, draftWeather !== 'clear', () => {
             openWeatherPicker();
           }, 12);
@@ -4190,8 +3939,20 @@ export class MainMenuScene extends Component {
             addPlainBtn('删', 109, y, 26, 24, false, () => {
               unitKindPickerTarget = null;
               unitRandomPickerTarget = null;
-              if (item.group === 'ally') draftAllies.splice(item.index, 1);
+              if (item.group === 'ally') {
+                draftAllies.splice(item.index, 1);
+                const area = draftObjective.area;
+                if (area?.protectAlly === item.index) delete area.protectAlly;
+                else if (area?.protectAlly != null && area.protectAlly > item.index) area.protectAlly--;
+              }
               else draftEnemies.splice(item.index, 1);
+              if (draftObjective.area) for (const g of areaGoals(draftObjective.area)) {
+                if (areaUnitSide(g) !== item.group || g.unitIndex == null) continue;
+                if (g.unitIndex === item.index) {
+                  g.unitIndex = -1;
+                  statusLabel.string = '指定单位已删除，请在组合任务中重新绑定';
+                } else if (g.unitIndex > item.index) g.unitIndex--;
+              }
             }, 12);
           }
           if (maxUnitListScroll > 0) {
@@ -5026,6 +4787,19 @@ export class MainMenuScene extends Component {
           markerLabel.node.active = true;
         }
         drawUnitMarkers();
+        const area = draftObjective.area;
+        if (area && tile && !tile.disp) {
+          const here = offsetToAxial({ col, row }, draftRowParityOffset);
+          areaGoals(area).forEach((goal, i) => {
+            if (!areaUsesCell(goal)) return;
+            const d = hexDistance(here, offsetToAxial(goal.at, draftRowParityOffset));
+            if (d > goal.radius) return;
+            outlineGraphics.strokeColor = i >= mainCount(area) ? new Color(104, 219, 226) : new Color(255, 205, 87);
+            outlineGraphics.lineWidth = d ? 1 : 3;
+            outlineGraphics.circle(0, 0, radius * (0.78 - i * 0.1));
+            outlineGraphics.stroke();
+          });
+        }
         if (row === selectedRow && col === selectedCol) {
           outlineGraphics.strokeColor = TEXT_TITLE;
           outlineGraphics.lineWidth = 4;
@@ -5266,6 +5040,7 @@ export class MainMenuScene extends Component {
     ) => {
       captureMissionFields();
       draftBaseMission = cloneJson(mission);
+      resetChallengeFields();
       rows = Math.max(1, mission.rows || 6);
       cols = Math.max(1, mission.cols || 8);
       draftRowParityOffset = mission.rowParityOffset === 1 ? 1 : 0;
@@ -5273,6 +5048,8 @@ export class MainMenuScene extends Component {
       draftName = mission.name || fallbackName || mission.id;
       draftDescription = mission.description || draftName;
       draftObjective = cloneJson(mission.objective ?? { type: 'destroy_all_enemies' });
+      areaGuideOpen = false;
+      areaSlot = -1;
       draftSherman = cloneJson(mission.playerTank ?? mission.sherman ?? defaultSherman());
       draftAllies = cloneJson(mission.allies ?? []);
       draftEnemies = cloneJson(mission.enemies ?? [defaultEnemy()]);
@@ -5568,6 +5345,8 @@ export class MainMenuScene extends Component {
         shiftOffset(draftSherman.at, dc, dr);
         for (const unit of [...draftAllies, ...draftEnemies]) shiftOffset(unit.at, dc, dr);
         shiftOffset(draftObjective.evacAt, dc, dr);
+        const plan = draftObjective.area;
+        if (plan) for (const goal of areaGoals(plan)) if (areaUsesCell(goal)) shiftOffset(goal.at, dc, dr);
         for (const entry of draftTruckPath) shiftOffset(entry, dc, dr);
         for (const route of draftBaseMission.trainRoutes ?? []) for (const cell of route.cells) shiftOffset(cell, dc, dr);
         selectedCol += dc;
@@ -5732,7 +5511,33 @@ export class MainMenuScene extends Component {
       return mission;
     };
 
+    const checkDraft = (play: boolean) => {
+      if (existingMissionSaving || this.battleLoading) return;
+      try {
+        const id = 'custom_' + Date.now();
+        const mission = buildDraftMission(id, null, draftName);
+        mission.id = mission.eventTableId = id;
+        if (!validateTrainConfiguration(mission)) return;
+        checkChallenge(mission);
+        if (!play) { statusLabel.string = '校验通过 · 地图、目标、事件及初始状态可载入'; return; }
+        const savedId = CustomMissionStore.save(id, { schemaVersion: 2, editorVersion: 'menu-editor-mvp',
+          savedAt: Date.now(), source: 'player', mission, turnEndEvents: buildTurnEndEvents(id) });
+        GameSession.setMissionMenuTab('custom');
+        GameSession.selectCustomMission(savedId);
+        this.loadBattleScene();
+      } catch (error) { statusLabel.string = String(error); }
+    };
     const validateTrainConfiguration = (mission: MissionData): boolean => {
+      try {
+        const seed = parseEditorSeed(seedText);
+        if (seed === undefined) delete mission.fixedSeed;
+        else mission.fixedSeed = seed;
+        if (seed || mission.sherman?.turretDamaged || mission.sherman?.fireLevel) checkChallenge(mission);
+      } catch (error) { statusLabel.string = String(error); return false; }
+      if (mission.objective.type === 'area') {
+        try { validateAreaPlan(mission); }
+        catch (error) { statusLabel.string = String(error); return false; }
+      }
       if (!mission.trains?.length && !mission.trainRoutes?.length) return true;
       try { loadMission(mission); return true; }
       catch (error) {
@@ -6084,69 +5889,6 @@ export class MainMenuScene extends Component {
 // 纯工具函数（与组件无关）
 // ============================================================
 
-function lerp(a: Color, b: Color, tRatio: number): Color {
-  const k = Math.max(0, Math.min(1, tRatio));
-  return new Color(
-    Math.round(a.r + (b.r - a.r) * k),
-    Math.round(a.g + (b.g - a.g) * k),
-    Math.round(a.b + (b.b - a.b) * k),
-    Math.round(a.a + (b.a - a.a) * k),
-  );
-}
-
-function drawFieldPanel(
-  g: Graphics,
-  w: number,
-  h: number,
-  fill: Color,
-  border: Color,
-  accent: Color,
-  drawInnerStroke: boolean = true,
-  hover: number = 0,
-  press: number = 0,
-) {
-  drawMilitaryPanel(g, w, h, fill, border, accent, drawInnerStroke, hover, press);
-}
-
-/** 沿父节点链向上找第一个挂 Canvas 组件的祖先节点；找不到返回 null。 */
-function findCanvasAncestor(n: Node): Node | null {
-  let cur: Node | null = n.parent;
-  while (cur) {
-    if (cur.getComponent && cur.getComponent(Canvas)) return cur;
-    cur = cur.parent;
-  }
-  return null;
-}
-
-/** 在当前场景里递归找第一个挂了 Canvas 组件的节点；H6 reparent 兜底用。 */
-function findFirstCanvasNode(): Node | null {
-  const scene = director.getScene();
-  if (!scene) return null;
-  const stack: Node[] = [scene as unknown as Node];
-  while (stack.length) {
-    const n = stack.pop()!;
-    if (n.getComponent && n.getComponent(Canvas)) return n;
-    const kids = n.children || [];
-    for (const k of kids) stack.push(k);
-  }
-  return null;
-}
-
-/** 安全读取战斗存档：缺失 / 解析失败都返回 null，不抛 */
-function readSaveSafe(): SaveData | null {
-  try {
-    const raw = readActiveSaveRaw();
-    if (!raw) return null;
-    const save = JSON.parse(raw) as SaveData;
-    if (!save?.sherman || typeof save.missionId !== 'string'
-      || !Number.isFinite(save.turn) || !Array.isArray(save.enemies)) return null;
-    return save;
-  } catch (e) {
-    console.warn('[Menu] 存档读取失败', e);
-    return null;
-  }
-}
-
 function tankVisualAssetName(kind: TankVisualKind): string {
   switch (kind) {
     case 'sherman': return '谢尔曼';
@@ -6184,210 +5926,4 @@ function tankVisualAssetName(kind: TankVisualKind): string {
 function formatTankDebugNumber(value: number): string {
   if (!Number.isFinite(value)) return '0';
   return String(Math.round(value * 10000) / 10000);
-}
-
-interface AuthSession {
-  mode: LoginMode;
-  username: string;
-}
-
-interface AuthAccount {
-  username: string;
-  password: string;
-}
-
-const AUTH_SESSION_KEY = 'lone_sherman_auth_session_v1';
-const AUTH_ACCOUNTS_KEY = 'lone_sherman_auth_accounts_v1';
-let memoryAuthSession: AuthSession | null = null;
-let memoryAuthAccounts: AuthAccount[] = [];
-
-function getAuthSession(): AuthSession | null {
-  try {
-    if (typeof localStorage === 'undefined' || !localStorage) return memoryAuthSession;
-    const raw = localStorage.getItem(AUTH_SESSION_KEY);
-    if (!raw) return memoryAuthSession;
-    const parsed = JSON.parse(raw) as Partial<AuthSession>;
-    if (parsed.mode !== 'online' && parsed.mode !== 'offline') return null;
-    return {
-      mode: parsed.mode,
-      username: typeof parsed.username === 'string' ? parsed.username : '',
-    };
-  } catch (e) {
-    console.warn('[Menu] auth session read failed', e);
-    return null;
-  }
-}
-
-function setAuthSession(s: AuthSession): void {
-  memoryAuthSession = s;
-  try {
-    if (typeof localStorage === 'undefined' || !localStorage) return;
-    localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(s));
-  } catch (e) {
-    console.warn('[Menu] auth session write failed', e);
-  }
-}
-
-function loadAuthAccounts(): AuthAccount[] {
-  try {
-    if (typeof localStorage === 'undefined' || !localStorage) return memoryAuthAccounts;
-    const raw = localStorage.getItem(AUTH_ACCOUNTS_KEY);
-    if (!raw) return memoryAuthAccounts;
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return memoryAuthAccounts;
-    return parsed
-      .filter((a): a is AuthAccount => !!a && typeof a.username === 'string' && typeof a.password === 'string')
-      .map(a => ({ username: a.username, password: a.password }));
-  } catch (e) {
-    console.warn('[Menu] auth accounts read failed', e);
-    return memoryAuthAccounts;
-  }
-}
-
-function writeAuthAccounts(accounts: AuthAccount[]): void {
-  memoryAuthAccounts = accounts;
-  try {
-    if (typeof localStorage === 'undefined' || !localStorage) return;
-    localStorage.setItem(AUTH_ACCOUNTS_KEY, JSON.stringify(accounts));
-  } catch (e) {
-    console.warn('[Menu] auth accounts write failed', e);
-  }
-}
-
-function normalizeAuthName(name: string): string {
-  return name.trim().toLowerCase();
-}
-
-function hasAuthAccount(name: string): boolean {
-  const key = normalizeAuthName(name);
-  return loadAuthAccounts().some(a => normalizeAuthName(a.username) === key);
-}
-
-function verifyAuthAccount(name: string, password: string): boolean {
-  const key = normalizeAuthName(name);
-  const account = loadAuthAccounts().find(a => normalizeAuthName(a.username) === key);
-  return !!account && account.password === password;
-}
-
-function saveAuthAccount(name: string, password: string): void {
-  const accounts = loadAuthAccounts();
-  accounts.push({ username: name.trim(), password });
-  writeAuthAccounts(accounts);
-}
-
-function buildCurrentServerProfile(): ServerProfile {
-  return {
-    menuState: null,
-    settings: null,
-  };
-}
-
-function applyServerProfile(profile?: ServerProfile): void {
-  void profile;
-}
-
-function serverAuthMessageKey(code?: string): string {
-  switch (code) {
-    case 'BAD_PASSWORD': return 'auth.error.password';
-    case 'ACCOUNT_EXISTS': return 'auth.error.accountExists';
-    case 'NETWORK_ERROR': return 'auth.error.network';
-    case 'NETWORK_TIMEOUT': return 'auth.error.timeout';
-    default: return 'auth.error.server';
-  }
-}
-
-const AUTH_EXTRA_ZH: Record<string, string> = {
-  'auth.error.password': '密码不正确',
-  'auth.error.passwordEmpty': '请输入密码',
-  'auth.error.passwordConfirm': '两次输入的密码不一致',
-  'auth.error.accountExists': '该账号已存在，请返回登录',
-  'auth.error.network': '无法连接服务器，请确认 server 已启动',
-  'auth.error.timeout': '服务器响应超时',
-  'auth.error.server': '服务器错误：{msg}',
-  'auth.login.busy': '正在登录...',
-  'auth.register.busy': '正在注册...',
-  'auth.register.title': '注册账号',
-  'auth.register.subtitle': '未找到该账号。你可以直接注册一个新账号，账号名已为你填好，也可以手动修改。',
-  'auth.register.confirm': '确认密码',
-  'auth.register.confirmPlaceholder': '再次输入密码',
-  'auth.register.button': '注册并登录',
-  'auth.register.back': '返回登录',
-  'auth.register.ok': '注册成功：{name}',
-  'auth.register.prefill': '已填入刚才输入的账号：{name}',
-};
-
-const AUTH_EXTRA_EN: Record<string, string> = {
-  'auth.error.password': 'Incorrect password',
-  'auth.error.passwordEmpty': 'Enter a password',
-  'auth.error.passwordConfirm': 'Passwords do not match',
-  'auth.error.accountExists': 'This account already exists; return to sign in',
-  'auth.error.network': 'Cannot connect to server. Make sure server is running.',
-  'auth.error.timeout': 'Server timed out',
-  'auth.error.server': 'Server error: {msg}',
-  'auth.login.busy': 'Signing in...',
-  'auth.register.busy': 'Creating account...',
-  'auth.register.title': 'Create Account',
-  'auth.register.subtitle': 'Account not found. Create a new account below; the name is prefilled and can be changed.',
-  'auth.register.confirm': 'Confirm',
-  'auth.register.confirmPlaceholder': 'Enter password again',
-  'auth.register.button': 'Create & Sign In',
-  'auth.register.back': 'Back',
-  'auth.register.ok': 'Account created: {name}',
-  'auth.register.prefill': 'Prefilled from your login attempt: {name}',
-};
-
-function authText(key: string, params?: Record<string, string | number>): string {
-  const zh: Record<string, string> = {
-    'auth.title': '选择游玩模式',
-    'auth.subtitle': '进度、存档和设置均保存在本机；可登录账号或直接离线游玩。',
-    'auth.login.title': '账号登录',
-    'auth.login.desc': '账号仅用于识别本机存档槽，进度不会上传服务器。',
-    'auth.username': '账号',
-    'auth.password': '密码',
-    'auth.username.placeholder': '输入账号',
-    'auth.password.placeholder': '输入密码',
-    'auth.login.button': '登录并进入',
-    'auth.login.ok': '已登录：{name}',
-    'auth.error.username': '请输入账号后再登录',
-    'auth.error.chooseMode': '请选择登录或离线模式',
-    'auth.offline.title': '离线作战',
-    'auth.offline.desc': '不连接服务器，直接进入游戏。进度、存档和设置继续保存在本机。',
-    'auth.offline.button': '离线进入',
-    'auth.offline.ok': '已进入离线模式',
-    'auth.badge.none': '未选择模式',
-    'auth.badge.online': '账号：{name}',
-    'auth.badge.offline': '离线模式',
-    'auth.defaultUser': '玩家',
-  };
-  const en: Record<string, string> = {
-    'auth.title': 'Choose Play Mode',
-    'auth.subtitle': 'Progress, saves, and settings stay on this device. Sign in or play offline.',
-    'auth.login.title': 'Account Login',
-    'auth.login.desc': 'Account mode only selects a local save slot. Progress is not uploaded.',
-    'auth.username': 'Account',
-    'auth.password': 'Password',
-    'auth.username.placeholder': 'Enter account',
-    'auth.password.placeholder': 'Enter password',
-    'auth.login.button': 'Sign In',
-    'auth.login.ok': 'Signed in: {name}',
-    'auth.error.username': 'Enter an account first',
-    'auth.error.chooseMode': 'Choose login or offline mode',
-    'auth.offline.title': 'Offline',
-    'auth.offline.desc': 'No server connection. Progress, saves, and settings stay on this device.',
-    'auth.offline.button': 'Play Offline',
-    'auth.offline.ok': 'Offline mode selected',
-    'auth.badge.none': 'No mode selected',
-    'auth.badge.online': 'Account: {name}',
-    'auth.badge.offline': 'Offline mode',
-    'auth.defaultUser': 'Player',
-  };
-  const dict = getLang() === 'en' ? en : zh;
-  const extra = getLang() === 'en' ? AUTH_EXTRA_EN : AUTH_EXTRA_ZH;
-  let s = dict[key] ?? extra[key] ?? key;
-  if (params) {
-    for (const k of Object.keys(params)) {
-      s = s.split('{' + k + '}').join(String(params[k]));
-    }
-  }
-  return s;
 }

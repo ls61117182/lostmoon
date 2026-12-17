@@ -4,6 +4,7 @@ const path = require('node:path');
 
 const root = path.resolve(__dirname, '..');
 const battleScene = fs.readFileSync(path.join(root, 'assets/scripts/view/BattleScene.ts'), 'utf8');
+const hudBuilder = fs.readFileSync(path.join(root, 'assets/scripts/view/BattleHudBuilder.ts'), 'utf8');
 const langDb = fs.readFileSync(path.join(root, 'assets/scripts/core/LangDB.ts'), 'utf8');
 
 assert.match(
@@ -17,13 +18,13 @@ assert.match(
   'crew status icons should close their tooltip as soon as the mouse leaves',
 );
 assert.match(
-  battleScene,
+  hudBuilder,
   /rootTransform\.setAnchorPoint\(0\.5, 0\.5\)[\s\S]*?event\.getUILocation\(\)[\s\S]*?root\.setPosition\(local\.x - W \/ 2, local\.y - H \/ 2, 0\)/,
   'the mouse position should be used as the tooltip top-right corner',
 );
 assert.match(
   battleScene,
-  /icon\.spriteFrame = this\.statusCrewIcons\[slot - 1\]\?\.spriteFrame/,
+  /iconFrame: this\.statusCrewIcons\[slot - 1\]\?\.spriteFrame/,
   'the tooltip should reuse the hovered crew member icon',
 );
 

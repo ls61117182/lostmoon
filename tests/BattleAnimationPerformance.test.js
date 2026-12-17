@@ -116,7 +116,9 @@ test('pushed wrecks refresh changed infantry formations during motion without re
     enemyTopPoolNext: 0, commanderHatchPoolNext: 0, infantryTopPoolNext: 0, officerTopPoolNext: 0, suppressionMarkPoolNext: 0,
     interpolatedPos: unit => ({ x: unit.pos.q * Math.sqrt(3) + (unit.wreckPose?.x ?? 0), y: 0 }),
     isUnitVisible: () => true, isOutsidePlayerRegion: () => false,
-    infantryFormationKey: unit => String(scene.infantrySharesHexWithOtherUnit(unit)),
+    infantryFormationKey: unit => JSON.stringify(scene.mission.enemies
+      .filter(body => wreckVisualHex(body.pos, body.wreckPose ?? { x: 0, y: 0 }).q === unit.pos.q)
+      .map(body => [body.id, body.wreckPose])),
     infantryFormationOffsets: () => [{ ox: 0, oy: 0 }],
     redraw: () => assert.fail('a changed infantry formation rebuilt the scene'),
     replayAnimatedUnit: entry => { replays.push(entry.unit.id); return true; },
@@ -124,28 +126,28 @@ test('pushed wrecks refresh changed infantry formations during motion without re
   });
   for (const unit of squads) scene.cacheUnitAnimation(unit, false, {}, cursor(), 0);
   cache.record(wreck, scene.interpolatedPos(wreck), [new Node()], pass());
-  assert.equal(cache.entries.get(source).infantryCoLocated, true);
+  assert.equal(cache.entries.get(source).infantryCoLocated, false);
   assert.equal(cache.entries.get(destination).infantryCoLocated, false);
 
   wreck.wreckPose = { x: Math.sqrt(3) * 2, y: 0, angle: 0 };
   scene.redrawAnimatedUnits();
   assert.deepEqual(replays, ['wreck', 'source', 'destination']);
   assert.equal(cache.entries.get(source).infantryCoLocated, false, 'the old hex must reform immediately');
-  assert.equal(cache.entries.get(destination).infantryCoLocated, true, 'the new hex must spread immediately');
+  assert.equal(cache.entries.get(destination).infantryCoLocated, false, 'wreck avoidance does not trigger the live-unit formation');
   assert.equal(cache.entries.get(remote).infantryCoLocated, false);
 
   replays.length = 0;
   wreck.wreckPose = { x: Math.sqrt(3) * 2 + 0.1, y: 0, angle: 0.1 };
   scene.redrawAnimatedUnits();
-  assert.deepEqual(replays, ['wreck'], 'unchanged formations must retain their cached sprites');
+  assert.deepEqual(replays, ['wreck', 'destination'], 'the changed wreck pose refreshes only its squad');
 
   const otherWreck = { id: 'other-wreck', kind: 'sherman', pos: { ...destination.pos }, destroyed: true };
   scene.mission.enemies.push(otherWreck);
   replays.length = 0;
   wreck.wreckPose = { x: Math.sqrt(3) * 12, y: 0, angle: 0 };
   scene.redrawAnimatedUnits();
-  assert.deepEqual(replays, ['wreck'], 'another wreck in the hex must keep the squad spread');
-  assert.equal(cache.entries.get(destination).infantryCoLocated, true);
+  assert.deepEqual(replays, ['wreck', 'destination'], 'removing one of two wrecks can change the squad formation');
+  assert.equal(cache.entries.get(destination).infantryCoLocated, false);
   assert.deepEqual(wreck.pos, { q: 0, r: 0 }, 'visual updates must preserve the rules position');
 });
 
